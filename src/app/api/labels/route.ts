@@ -22,6 +22,7 @@ const RequestSchema = z.object({
   format: z.enum(["pdf", "zpl"]),
   codeKind: z.enum(["retail", "gs1-128", "gs1datamatrix", "digitallink"]),
   serialize: z.boolean().default(false),
+  preview: z.boolean().default(false),
   show: z.object({
     name: z.boolean(),
     mrp: z.boolean(),
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
 
   const parsed = RequestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 400 });
-  const { layoutId, format, codeKind, serialize, show, items } = parsed.data;
+  const { layoutId, format, codeKind, serialize, preview, show, items } = parsed.data;
 
   const layout = getLayout(layoutId);
   if (!layout) return Response.json({ error: "Unknown label layout" }, { status: 400 });
@@ -62,6 +63,7 @@ export async function POST(request: Request) {
   const productMap = new Map(products.map((p) => [p.id, p]));
   const appUrl = process.env.APP_URL ?? new URL(request.url).origin;
 
+  const perPage = layout.sheet ? layout.sheet.columns * layout.sheet.rows : 1;
   const labels: LabelItem[] = [];
   const records: { productId: string; batchId: string | null; symbology: string; data: string; serial: string | null }[] = [];
 
@@ -83,13 +85,25 @@ export async function POST(request: Request) {
     if (show.dates && batch?.expiry) lines.push(`Exp: ${formatMonthYear(batch.expiry)}`);
     if (show.company) lines.push(company.name);
 
-    for (let c = 0; c < item.copies; c++) {
+    const copies = preview ? (layout.sheet ? Math.min(item.copies, perPage) : 1) : item.copies;
+    for (let c = 0; c < copies; c++) {
       const serial = serialize ? newSerial() : undefined;
       const code = productCode(codeKind as CodeKind, { gtin: product.gtin, batch, serial }, appUrl);
       labels.push({ ...code, lines: serial ? [...lines, `S/N: ${serial}`] : lines });
       if (serial || c === 0) {
         records.push({ productId: product.id, batchId: batch?.id ?? null, symbology: code.symbology, data: code.data, serial: serial ?? null });
       }
+    }
+  }
+
+  if (preview) {
+    try {
+      const pdf = await generateLabelPdf(layout.sheet ? labels.slice(0, perPage) : labels, layout);
+      return new Response(pdf, {
+        headers: { "Content-Type": "application/pdf", "Content-Disposition": "inline", "Cache-Control": "no-store" },
+      });
+    } catch (e) {
+      return Response.json({ error: (e as Error).message }, { status: 400 });
     }
   }
 

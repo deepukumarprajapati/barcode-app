@@ -1,0 +1,57 @@
+import { NextResponse } from "next/server";
+import { toDisplayGtin, toGtin14 } from "@/lib/barcode/gtin";
+import { db } from "@/lib/db";
+import { siteUrl } from "@/lib/seo";
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Cache-Control": "public, max-age=60",
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
+export async function GET(_req: Request, context: { params: Promise<{ gtin: string }> }) {
+  const { gtin } = await context.params;
+  if (!/^\d{8,14}$/.test(gtin)) {
+    return NextResponse.json({ error: "Invalid barcode / GTIN. Expected 8 to 14 digits." }, { status: 400, headers: CORS_HEADERS });
+  }
+
+  const gtin14 = toGtin14(gtin);
+  const displayGtin = toDisplayGtin(gtin14);
+
+  const product = await db.product.findFirst({
+    where: { status: "ACTIVE", gtin: { in: [gtin, gtin14, displayGtin] } },
+    orderBy: { createdAt: "asc" },
+    include: {
+      company: { select: { name: true, gstin: true, fssaiNo: true, phone: true, email: true } },
+    },
+  });
+
+  if (!product) {
+    return NextResponse.json({ error: "Product not found for this barcode." }, { status: 404, headers: CORS_HEADERS });
+  }
+
+  return NextResponse.json(
+    {
+      gtin: product.gtin,
+      gtin14: toGtin14(product.gtin),
+      name: product.name,
+      brand: product.brand,
+      sku: product.sku,
+      category: product.category,
+      hsnCode: product.hsnCode,
+      mrp: product.mrp ? Number(product.mrp) : null,
+      currency: "INR",
+      netQuantity: product.netQuantity,
+      unit: product.unit,
+      description: product.description,
+      imageUrl: product.imageUrl,
+      company: product.company,
+      summaryUrl: `${siteUrl()}/summary/${toGtin14(product.gtin)}`,
+    },
+    { headers: CORS_HEADERS },
+  );
+}

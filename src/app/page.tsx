@@ -4,10 +4,14 @@ import {
   ArrowRight,
   Barcode,
   Check,
+  Code2,
   Factory,
   FileSpreadsheet,
   Layers,
   Lock,
+  MessageCircle,
+  Phone,
+  Flag,
   Pill,
   Printer,
   QrCode,
@@ -20,6 +24,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
+import { SkuCalculator } from "@/components/sku-calculator";
 import { buttonClass, cn } from "@/components/ui";
 import { PLAN_LIST } from "@/lib/billing/plans";
 import { safeJsonLd, siteUrl } from "@/lib/seo";
@@ -183,6 +188,8 @@ function LabelPreview() {
 
 export default function Home() {
   const base = siteUrl();
+  const supportPhone = process.env.NEXT_PUBLIC_SUPPORT_PHONE?.trim() || "";
+  const whatsappNumber = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER?.replace(/\D/g, "") || "";
   const appSchema = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
@@ -392,6 +399,62 @@ export default function Home() {
         </div>
       </section>
 
+      <section id="calculator" className="scroll-mt-20 mx-auto max-w-7xl px-6 pb-24">
+        <div className="grid items-start gap-8 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <SkuCalculator />
+          </div>
+          <div className="rounded-3xl bg-slate-950 p-6 text-white shadow-xl sm:p-8 lg:col-span-5">
+            <span className="inline-flex items-center gap-2 rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-semibold text-indigo-300 ring-1 ring-indigo-400/30">
+              <Code2 className="h-3.5 w-3.5" aria-hidden />
+              Retailer &amp; POS Lookup API
+            </span>
+            <h3 className="mt-4 text-2xl font-bold tracking-tight">Auto-fill product details in any billing software</h3>
+            <p className="mt-3 text-sm leading-relaxed text-slate-400">
+              Retailers and POS systems can fetch product name, MRP, net quantity, HSN code, and brand directly from our public
+              JSON API using the barcode number.
+            </p>
+            <pre className="mt-5 overflow-x-auto rounded-2xl bg-slate-900 p-4 font-mono text-xs leading-relaxed text-indigo-200 ring-1 ring-white/10">
+{`GET /api/public/product/02509876000001
+
+{
+  "gtin": "2509876000001",
+  "name": "Floor Cleaner - Pink 1 L",
+  "brand": "Jivanya",
+  "mrp": 129,
+  "currency": "INR",
+  "netQuantity": "1",
+  "unit": "L"
+}`}
+            </pre>
+            {(supportPhone || whatsappNumber) && (
+              <div className="mt-6 flex flex-wrap gap-3 border-t border-white/10 pt-5">
+                {whatsappNumber && (
+                  <a
+                    href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent("Hi, I want to know more about LabelForge barcodes.")}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500"
+                  >
+                    <MessageCircle className="h-4 w-4" aria-hidden />
+                    WhatsApp us
+                  </a>
+                )}
+                {supportPhone && (
+                  <a
+                    href={`tel:${supportPhone}`}
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/15 transition hover:bg-white/15"
+                  >
+                    <Phone className="h-4 w-4" aria-hidden />
+                    Call {supportPhone}
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
       <section id="pricing" className="scroll-mt-20 bg-slate-50/70 py-24">
         <div className="mx-auto max-w-7xl px-6">
           <div className="mx-auto max-w-2xl text-center">
@@ -490,6 +553,17 @@ export default function Home() {
             <p className="mt-4 max-w-sm text-sm text-slate-500">
               GS1 barcode, label and product verification software for Indian manufacturers, brands and printers.
             </p>
+            <div className="mt-6 inline-flex max-w-sm items-start gap-3 rounded-2xl border border-orange-200 bg-orange-50/60 px-4 py-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-500 text-white">
+                <Flag className="h-4 w-4" aria-hidden />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Make in India</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                  Designed and built in India, supporting the Government of India&apos;s Make in India program.
+                </p>
+              </div>
+            </div>
           </div>
           <div>
             <p className="text-sm font-semibold text-slate-900">Product</p>
@@ -533,7 +607,7 @@ export default function Home() {
           </div>
         </div>
         <div className="border-t border-slate-100 py-6 text-center text-xs text-slate-500">
-          GTINs for retail must be licensed from GS1 India. LabelForge helps you manage and print them.
+          &copy; 2026 LabelForge. Independent barcode, label, and product verification software.
         </div>
       </footer>
     </div>

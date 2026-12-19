@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { signup } from "@/app/actions/auth";
 import { Button, Field, FormMessage, Input } from "@/components/ui";
 
 export function SignupForm() {
   const [state, action, pending] = useActionState(signup, undefined);
+  const [showPassword, setShowPassword] = useState(false);
   const fe = state?.fieldErrors;
   return (
     <form action={action} className="mt-6 space-y-4">
@@ -20,8 +21,23 @@ export function SignupForm() {
         <Input id="email" name="email" type="email" autoComplete="email" required />
       </Field>
       <Field label="Password" name="password" errors={fe?.password} hint="At least 8 characters with a letter and a number">
-        <Input id="password" name="password" type="password" autoComplete="new-password" required />
+        <Input
+          id="password"
+          name="password"
+          type={showPassword ? "text" : "password"}
+          autoComplete="new-password"
+          required
+        />
       </Field>
+      <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+        <input
+          type="checkbox"
+          checked={showPassword}
+          onChange={(e) => setShowPassword(e.target.checked)}
+          className="rounded border-slate-300"
+        />
+        <span>Show password</span>
+      </label>
       <div className="space-y-1">
         <label className="flex items-start gap-2 text-sm text-slate-600">
           <input type="checkbox" name="consent" className="mt-0.5 rounded border-slate-300" required />
