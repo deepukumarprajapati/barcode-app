@@ -1,0 +1,259 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  OWNER
+  MEMBER
+}
+
+enum PrefixKind {
+  GS1
+  RCN
+}
+
+enum ProductStatus {
+  ACTIVE
+  DISCONTINUED
+}
+
+enum PlanTier {
+  STARTER
+  BUSINESS
+  ENTERPRISE
+}
+
+enum PaymentStatus {
+  CREATED
+  PAID
+  FAILED
+}
+
+model Company {
+  id        String   @id @default(cuid())
+  name      String
+  gstin     String?
+  address   String?
+  city      String?
+  state     String?
+  pincode   String?
+  phone     String?
+  email     String?
+  fssaiNo   String?
+  plan      PlanTier  @default(STARTER)
+  planUntil DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  users      User[]
+  prefixes   Gs1Prefix[]
+  products   Product[]
+  barcodes   Barcode[]
+  printJobs  PrintJob[]
+  scanEvents ScanEvent[]
+  auditLogs  AuditLog[]
+  payments   Payment[]
+  invites    Invite[]
+}
+
+/// A pending invitation for someone to join a company. Only the SHA-256 hash of the token is stored.
+model Invite {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  email       String
+  role        Role      @default(MEMBER)
+  tokenHash   String    @unique
+  invitedById String?
+  invitedBy   User?     @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([companyId, email])
+}
+
+/// A single-use password reset link. Only the SHA-256 hash of the token is stored.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         Role      @default(OWNER)
+  companyId    String?
+  company      Company?  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  consentAt    DateTime
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  barcodes      Barcode[]
+  printJobs     PrintJob[]
+  auditLogs     AuditLog[]
+  sentInvites   Invite[]   @relation("InvitedBy")
+  resetTokens   PasswordResetToken[]
+
+  @@index([companyId])
+}
+
+/// A GS1 company prefix bought from GS1 India, or a restricted circulation prefix (20-29) for in-store use.
+model Gs1Prefix {
+  id          String     @id @default(cuid())
+  companyId   String
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  prefix      String
+  kind        PrefixKind @default(GS1)
+  label       String?
+  nextItemRef Int        @default(0)
+  createdAt   DateTime   @default(now())
+
+  products Product[]
+
+  @@unique([companyId, prefix])
+}
+
+model Product {
+  id          String        @id @default(cuid())
+  companyId   String
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  prefixId    String?
+  prefix      Gs1Prefix?    @relation(fields: [prefixId], references: [id], onDelete: SetNull)
+  name        String
+  brand       String?
+  sku         String?
+  gtin        String
+  mrp         Decimal?      @db.Decimal(12, 2)
+  netQuantity String?
+  unit        String?
+  hsnCode     String?
+  category    String?
+  description String?
+  imageUrl    String?
+  status      ProductStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  batches    Batch[]
+  barcodes   Barcode[]
+  scanEvents ScanEvent[]
+
+  @@unique([companyId, gtin])
+  @@index([companyId, name])
+}
+
+/// One production run of a product. The GTIN stays the same; batch and expiry change.
+model Batch {
+  id        String    @id @default(cuid())
+  productId String
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  batchNo   String
+  mfgDate   DateTime? @db.Date
+  expiry    DateTime? @db.Date
+  quantity  Int?
+  createdAt DateTime  @default(now())
+
+  barcodes   Barcode[]
+  scanEvents ScanEvent[]
+
+  @@unique([productId, batchNo])
+}
+
+model Barcode {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  batchId     String?
+  batch       Batch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  symbology   String
+  data        String
+  serial      String?
+  createdById String?
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@index([companyId, createdAt])
+}
+
+model PrintJob {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdById String?
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  format      String
+  layout      String
+  labelCount  Int
+  createdAt   DateTime @default(now())
+
+  @@index([companyId, createdAt])
+}
+
+/// A consumer scan of a GS1 Digital Link QR code.
+model ScanEvent {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  batchId   String?
+  batch     Batch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  serial    String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([companyId, createdAt])
+  @@index([productId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([companyId, createdAt])
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  companyId         String
+  company           Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plan              PlanTier
+  amountPaise       Int
+  currency          String        @default("INR")
+  status            PaymentStatus @default(CREATED)
+  razorpayOrderId   String        @unique
+  razorpayPaymentId String?
+  periodStart       DateTime?
+  periodEnd         DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([companyId, createdAt])
+}
