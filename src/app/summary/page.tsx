@@ -6,8 +6,11 @@ import { PublicBarcodeSearch } from "@/components/public-barcode-search";
 import { buttonClass } from "@/components/ui";
 
 export const metadata: Metadata = {
-  title: "Product lookup",
-  description: "Verify any product by typing its barcode number or scanning with your camera.",
+  title: "Product barcode lookup & verification",
+  description:
+    "Search any product by barcode number (EAN-13, GTIN-14, or GS1 code) or scan with your camera to verify MRP, batch, expiry, and manufacturer details.",
+  keywords: ["barcode lookup India", "GTIN search", "EAN-13 product checker", "verify product barcode", "scan barcode online"],
+  alternates: { canonical: "/summary" },
 };
 
 const steps = [

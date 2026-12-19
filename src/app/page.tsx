@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -21,6 +22,11 @@ import {
 import { Logo } from "@/components/logo";
 import { buttonClass, cn } from "@/components/ui";
 import { PLAN_LIST } from "@/lib/billing/plans";
+import { safeJsonLd, siteUrl } from "@/lib/seo";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 const features = [
   {
@@ -176,8 +182,37 @@ function LabelPreview() {
 }
 
 export default function Home() {
+  const base = siteUrl();
+  const appSchema = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "LabelForge",
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    url: base,
+    description:
+      "GS1 barcode, GTIN management, compliant label printing (PDF & Zebra ZPL), and anti-counterfeit product verification software for Indian brands.",
+    offers: PLAN_LIST.map((p) => ({
+      "@type": "Offer",
+      name: p.name,
+      price: p.priceInr,
+      priceCurrency: "INR",
+    })),
+  };
+  const faqSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqs.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: f.a },
+    })),
+  };
+
   return (
     <div className="bg-white">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(appSchema) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(faqSchema) }} />
       <header className="sticky top-0 z-40 border-b border-slate-200/60 bg-white/75 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
           <Logo />

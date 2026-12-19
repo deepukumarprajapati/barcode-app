@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
+import { siteUrl } from "@/lib/seo";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,10 +14,41 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const title = "LabelForge - GS1 barcode, label and product verification software";
+const description =
+  "Generate GS1 barcodes (EAN-13, GS1-128, DataMatrix, QR), manage GTINs, print compliant Indian product labels (PDF & Zebra ZPL), and verify products by barcode.";
+
 export const metadata: Metadata = {
-  title: { default: "LabelForge - GS1 barcode and label software", template: "%s | LabelForge" },
-  description:
-    "Generate GS1 barcodes, manage GTINs, print compliant product labels and verify products with GS1 Digital Link QR codes.",
+  metadataBase: new URL(siteUrl()),
+  title: { default: title, template: "%s | LabelForge" },
+  description,
+  keywords: [
+    "GS1 barcode generator India",
+    "GTIN management software",
+    "EAN-13 barcode generator",
+    "GS1-128 label software",
+    "Zebra ZPL label printing",
+    "product barcode lookup India",
+    "anti-counterfeit QR verification",
+    "Legal Metrology label software",
+  ],
+  openGraph: {
+    type: "website",
+    locale: "en_IN",
+    siteName: "LabelForge",
+    title,
+    description,
+    url: siteUrl(),
+  },
+  twitter: {
+    card: "summary_large_image",
+    title,
+    description,
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

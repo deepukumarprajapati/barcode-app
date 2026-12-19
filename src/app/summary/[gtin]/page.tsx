@@ -22,8 +22,69 @@ import { PublicBarcodeSearch } from "@/components/public-barcode-search";
 import { Badge, buttonClass } from "@/components/ui";
 import { toDisplayGtin, toGtin14 } from "@/lib/barcode/gtin";
 import { db } from "@/lib/db";
+import { isCrawlerUserAgent, safeJsonLd, siteUrl } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Product summary" };
+async function findProductByGtin(gtin: string) {
+  if (!/^\d{8,14}$/.test(gtin)) return null;
+  const gtin14 = toGtin14(gtin);
+  const displayGtin = toDisplayGtin(gtin14);
+  return db.product.findFirst({
+    where: { gtin: { in: [gtin, gtin14, displayGtin] } },
+    orderBy: { createdAt: "asc" },
+    include: {
+      company: true,
+      batches: { orderBy: { createdAt: "desc" }, take: 5 },
+    },
+  });
+}
+
+export async function generateMetadata({ params }: PageProps<"/summary/[gtin]">): Promise<Metadata> {
+  const { gtin } = await params;
+  const product = await findProductByGtin(gtin);
+  if (!product) {
+    return {
+      title: `Barcode ${gtin} not found`,
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const gtin14 = toGtin14(product.gtin);
+  const canonical = `${siteUrl()}/summary/${gtin14}`;
+  const priceText = product.mrp ? ` MRP Rs. ${product.mrp.toFixed(2)}.` : "";
+  const qtyText = product.netQuantity ? ` (${product.netQuantity} ${product.unit ?? ""})`.trim() : "";
+  const title = `${product.name} - Barcode ${product.gtin} | ${product.company.name}`;
+  const description = `${product.name}${qtyText ? ` ${qtyText}` : ""} by ${product.company.name}. Barcode / GTIN: ${product.gtin} (${gtin14}).${priceText} Verify product details and authenticity on LabelForge.`;
+  const keywords = [
+    product.gtin,
+    gtin14,
+    product.name,
+    product.brand,
+    product.sku,
+    product.category,
+    product.company.name,
+    "barcode lookup",
+    "GTIN",
+  ].filter((v): v is string => Boolean(v));
+
+  return {
+    title,
+    description,
+    keywords,
+    alternates: { canonical },
+    openGraph: {
+      type: "website",
+      url: canonical,
+      title,
+      description,
+      ...(product.imageUrl ? { images: [{ url: product.imageUrl, alt: product.name }] } : {}),
+    },
+    twitter: {
+      card: product.imageUrl ? "summary_large_image" : "summary",
+      title,
+      description,
+    },
+  };
+}
 
 export default async function ProductSummaryPage({
   params,
@@ -34,18 +95,10 @@ export default async function ProductSummaryPage({
   if (!/^\d{8,14}$/.test(gtin)) notFound();
 
   const gtin14 = toGtin14(gtin);
-  const displayGtin = toDisplayGtin(gtin14);
   const batchNo = typeof batchParam === "string" ? batchParam : undefined;
   const serial = typeof serialParam === "string" ? serialParam : undefined;
 
-  const product = await db.product.findFirst({
-    where: { gtin: { in: [gtin, gtin14, displayGtin] } },
-    orderBy: { createdAt: "asc" },
-    include: {
-      company: true,
-      batches: { orderBy: { createdAt: "desc" }, take: 5 },
-    },
-  });
+  const product = await findProductByGtin(gtin);
   if (!product) notFound();
 
   const [batch, serialRecord] = await Promise.all([
@@ -54,15 +107,18 @@ export default async function ProductSummaryPage({
   ]);
   const previousScans = serial ? await db.scanEvent.count({ where: { productId: product.id, serial } }) : 0;
 
-  await db.scanEvent.create({
-    data: {
-      companyId: product.companyId,
-      productId: product.id,
-      batchId: batch?.id,
-      serial: serial ?? null,
-      userAgent: (await headers()).get("user-agent")?.slice(0, 300) ?? null,
-    },
-  });
+  const userAgent = (await headers()).get("user-agent")?.slice(0, 300) ?? null;
+  if (!isCrawlerUserAgent(userAgent)) {
+    await db.scanEvent.create({
+      data: {
+        companyId: product.companyId,
+        productId: product.id,
+        batchId: batch?.id,
+        serial: serial ?? null,
+        userAgent,
+      },
+    });
+  }
 
   const expired = batch?.expiry ? batch.expiry < new Date() : false;
   const c = product.company;
@@ -128,8 +184,37 @@ export default async function ProductSummaryPage({
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("");
 
+  const canonical = `${siteUrl()}/summary/${gtin14}`;
+  const productSchema = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    url: canonical,
+    gtin: product.gtin,
+    gtin14,
+    ...(product.gtin.length === 13 ? { gtin13: product.gtin } : {}),
+    ...(product.sku ? { sku: product.sku } : {}),
+    ...(product.category ? { category: product.category } : {}),
+    ...(product.description ? { description: product.description } : {}),
+    ...(product.imageUrl ? { image: [product.imageUrl] } : {}),
+    brand: { "@type": "Brand", name: product.brand || c.name },
+    manufacturer: { "@type": "Organization", name: c.name },
+    ...(product.mrp
+      ? {
+          offers: {
+            "@type": "Offer",
+            priceCurrency: "INR",
+            price: product.mrp.toFixed(2),
+            availability: "https://schema.org/InStock",
+            url: canonical,
+          },
+        }
+      : {}),
+  };
+
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#f6f7fb]">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(productSchema) }} />
       <div className="bg-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_top,black,transparent_65%)]" />
       <div className="pointer-events-none absolute -top-40 left-1/2 h-[380px] w-[820px] -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-200/50 via-violet-200/40 to-sky-200/50 blur-3xl" />
 
