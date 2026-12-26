@@ -66,6 +66,15 @@ describe("parseScan", () => {
     expect(parseScan("https://labelforge.in/summary/09012345678901").kind).toBe("unknown");
   });
 
+  it("reads a LabelForge country code", () => {
+    expect(parseScan("in00000000001")).toEqual({ kind: "gtin", gtin: "IN00000000001" });
+    expect(parseScan("https://labelforge.in/summary/IN00000000001?batch=B1")).toMatchObject({
+      kind: "gtin",
+      gtin: "IN00000000001",
+      batch: "B1",
+    });
+  });
+
   it("rejects empty and unrelated text", () => {
     expect(parseScan("   ").kind).toBe("unknown");
     expect(parseScan("hello world").kind).toBe("unknown");

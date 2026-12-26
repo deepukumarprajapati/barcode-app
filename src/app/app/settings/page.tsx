@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { Alert, Badge, Card, PageHeader } from "@/components/ui";
-import { prefixCapacity } from "@/lib/barcode/gtin";
+import { Alert, Card, PageHeader } from "@/components/ui";
+import { countryName } from "@/lib/countries";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { deletePrefix } from "./actions";
-import { CompanyForm, DeleteAccountForm, PrefixForm } from "./forms";
+import { getLabelForgeUsage } from "@/lib/labelforge-prefix";
+import { CompanyForm, DeleteAccountForm } from "./forms";
 import { ApiKeyForm, BrandingForm, ClientBrandForm, ClientBrandList } from "./extra-forms";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -12,28 +12,24 @@ export const metadata: Metadata = { title: "Settings" };
 export default async function SettingsPage({ searchParams }: PageProps<"/app/settings">) {
   const { user, companyId } = await requireCompany();
   const { welcome } = await searchParams;
-  const [company, prefixes, clientBrands, apiKeys] = await Promise.all([
-    db.company.findUniqueOrThrow({ where: { id: companyId } }),
-    db.gs1Prefix.findMany({
-      where: { companyId },
-      orderBy: { createdAt: "asc" },
-      include: { _count: { select: { products: true } } },
-    }),
+  const company = await db.company.findUniqueOrThrow({ where: { id: companyId } });
+  const [clientBrands, apiKeys, usage] = await Promise.all([
     db.clientBrand.findMany({
       where: { companyId },
       orderBy: { name: "asc" },
       select: { id: true, name: true, city: true, gstin: true },
     }),
     db.apiKey.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, select: { id: true, name: true, prefix: true } }),
+    getLabelForgeUsage(company.countryCode),
   ]);
 
   return (
     <>
-      <PageHeader title="Settings" description="Company details, GS1 prefixes and your account." />
+      <PageHeader title="Settings" description="Company details, barcode numbers and your account." />
       {welcome && (
         <div className="mb-6">
           <Alert kind="success">
-            Welcome! Complete your company details and add your GS1 prefix to start creating products.
+            Welcome! New products receive a unique LabelForge barcode such as {company.countryCode}00000000001.
           </Alert>
         </div>
       )}
@@ -47,36 +43,15 @@ export default async function SettingsPage({ searchParams }: PageProps<"/app/set
 
         <div className="space-y-6">
           <Card>
-            <h2 className="font-semibold text-slate-900">GS1 prefixes</h2>
+            <h2 className="font-semibold text-slate-900">Barcode numbers</h2>
             <p className="mt-1 text-sm text-slate-500">
-              Use the company prefix licensed from GS1 India (starts with 890) for retail products, or a restricted
-              circulation prefix (20-29) for in-store items only.
+              LabelForge issues a country code plus serial for each new product, such as {company.countryCode}00000000001.
+              The letters come from your company country, {countryName(company.countryCode)}. These codes print as Code 128.
             </p>
-            {prefixes.length > 0 && (
-              <ul className="mt-4 divide-y divide-slate-100">
-                {prefixes.map((p) => (
-                  <li key={p.id} className="flex items-center justify-between py-3">
-                    <div>
-                      <p className="font-mono text-sm">
-                        {p.prefix} <Badge tone={p.kind === "GS1" ? "indigo" : "amber"}>{p.kind}</Badge>
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {p.label ? `${p.label} - ` : ""}
-                        {p._count.products} products, {(prefixCapacity(p.prefix) - p.nextItemRef).toLocaleString("en-IN")}{" "}
-                        GTINs left
-                      </p>
-                    </div>
-                    {p._count.products === 0 && (
-                      <form action={deletePrefix}>
-                        <input type="hidden" name="id" value={p.id} />
-                        <button className="text-sm text-red-600 hover:text-red-500">Remove</button>
-                      </form>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <PrefixForm />
+            <p className="mt-4 text-sm text-slate-600">
+              {usage.used.toLocaleString("en-IN")} {company.countryCode} numbers issued. {usage.remaining.toLocaleString("en-IN")} left
+              for this country.
+            </p>
           </Card>
 
           <Card>

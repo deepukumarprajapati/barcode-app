@@ -29,15 +29,13 @@ export interface ProductFormValues {
 
 export function ProductForm({
   product,
-  prefixes,
   clientBrands = [],
 }: {
   product?: ProductFormValues;
-  prefixes: { id: string; prefix: string; kind: string; label: string | null }[];
   clientBrands?: { id: string; name: string }[];
 }) {
   const [state, action, pending] = useActionState(saveProduct, undefined);
-  const [gtinMode, setGtinMode] = useState<"auto" | "manual">(prefixes.length ? "auto" : "manual");
+  const [gtinMode, setGtinMode] = useState<"auto" | "manual">("auto");
   const fe = state?.fieldErrors;
   const isEdit = Boolean(product?.id);
 
@@ -68,31 +66,22 @@ export function ProductForm({
         <div className="space-y-3 rounded-lg bg-slate-50 p-4">
           <div className="flex gap-4 text-sm">
             <label className="flex items-center gap-2">
-              <input type="radio" checked={gtinMode === "auto"} onChange={() => setGtinMode("auto")} disabled={!prefixes.length} />
-              Assign GTIN automatically
+              <input type="radio" checked={gtinMode === "auto"} onChange={() => setGtinMode("auto")} />
+              Assign a LabelForge country code
             </label>
             <label className="flex items-center gap-2">
               <input type="radio" checked={gtinMode === "manual"} onChange={() => setGtinMode("manual")} />
-              Enter existing GTIN
+              Enter a barcode already printed on the pack
             </label>
           </div>
           {gtinMode === "auto" ? (
-            <Field label="From prefix" name="prefixId" errors={fe?.gtin}>
-              <Select id="prefixId" name="prefixId">
-                {prefixes.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.prefix} ({p.kind}){p.label ? ` - ${p.label}` : ""}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+            <p className="text-sm text-slate-600">
+              LabelForge will assign the next country code for your company, such as IN00000000001. It prints as Code 128.
+            </p>
           ) : (
-            <Field label="GTIN" name="gtin" errors={fe?.gtin} hint="8, 12, 13 or 14 digits including the check digit">
-              <Input id="gtin" name="gtin" inputMode="numeric" className="font-mono" required />
+            <Field label="GTIN" name="gtin" errors={fe?.gtin} hint="A pack GTIN, or a LabelForge country code such as IN00000000001">
+              <Input id="gtin" name="gtin" className="font-mono" required />
             </Field>
-          )}
-          {!prefixes.length && (
-            <p className="text-xs text-slate-500">Add a GS1 prefix in Settings to assign GTINs automatically.</p>
           )}
         </div>
       )}

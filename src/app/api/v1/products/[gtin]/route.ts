@@ -1,5 +1,6 @@
 import { companyFromApiKey } from "@/lib/api-key";
 import { toDisplayGtin, toGtin14 } from "@/lib/barcode/gtin";
+import { isProductLookupCode } from "@/lib/barcode/labelforge-code";
 import { db } from "@/lib/db";
 import { siteUrl } from "@/lib/seo";
 
@@ -7,10 +8,10 @@ export async function GET(request: Request, context: { params: Promise<{ gtin: s
   const companyId = await companyFromApiKey(request);
   if (!companyId) return Response.json({ error: "Send a valid API key" }, { status: 401 });
   const { gtin } = await context.params;
-  if (!/^\d{8,14}$/.test(gtin)) return Response.json({ error: "GTIN must be 8 to 14 digits" }, { status: 400 });
+  if (!isProductLookupCode(gtin)) return Response.json({ error: "Enter a GTIN or a LabelForge country code" }, { status: 400 });
   const gtin14 = toGtin14(gtin);
   const product = await db.product.findFirst({
-    where: { companyId, gtin: { in: [gtin, gtin14, toDisplayGtin(gtin14)] } },
+    where: { companyId, gtin: { in: [gtin, gtin.toUpperCase(), gtin14, toDisplayGtin(gtin14)] } },
   });
   if (!product) return Response.json({ error: "Product not found" }, { status: 404 });
   return Response.json({

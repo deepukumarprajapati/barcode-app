@@ -23,9 +23,6 @@ export async function proxy(request: NextRequest) {
     url.searchParams.set("next", pathname);
     return NextResponse.redirect(url);
   }
-  if ((pathname === "/login" || pathname === "/signup") && session) {
-    return NextResponse.redirect(new URL(session.role === "ADMIN" ? "/admin" : "/app", request.url));
-  }
   return NextResponse.next();
 }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { toDisplayGtin, toGtin14 } from "@/lib/barcode/gtin";
+import { isProductLookupCode } from "@/lib/barcode/labelforge-code";
 import { db } from "@/lib/db";
 import { siteUrl } from "@/lib/seo";
 
@@ -15,15 +16,15 @@ export async function OPTIONS() {
 
 export async function GET(_req: Request, context: { params: Promise<{ gtin: string }> }) {
   const { gtin } = await context.params;
-  if (!/^\d{8,14}$/.test(gtin)) {
-    return NextResponse.json({ error: "Invalid barcode / GTIN. Expected 8 to 14 digits." }, { status: 400, headers: CORS_HEADERS });
+  if (!isProductLookupCode(gtin)) {
+    return NextResponse.json({ error: "Invalid barcode. Expected a GTIN or a LabelForge country code." }, { status: 400, headers: CORS_HEADERS });
   }
 
   const gtin14 = toGtin14(gtin);
   const displayGtin = toDisplayGtin(gtin14);
 
   const product = await db.product.findFirst({
-    where: { status: "ACTIVE", gtin: { in: [gtin, gtin14, displayGtin] } },
+    where: { status: "ACTIVE", gtin: { in: [gtin, gtin.toUpperCase(), gtin14, displayGtin] } },
     orderBy: { createdAt: "asc" },
     include: {
       company: { select: { name: true, gstin: true, fssaiNo: true, phone: true, email: true } },

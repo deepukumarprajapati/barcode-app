@@ -11,9 +11,10 @@ import {
   ScanLine,
 } from "lucide-react";
 import { Alert, Card, PageHeader, StatCard, buttonClass } from "@/components/ui";
-import { prefixCapacity } from "@/lib/barcode/gtin";
+import { countryName } from "@/lib/countries";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { getLabelForgeUsage } from "@/lib/labelforge-prefix";
 import { labelGaps } from "@/lib/label-ready";
 import { daysAgo, lastDays } from "@/lib/time";
 
@@ -45,7 +46,7 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 const QUICK_ACTIONS = [
-  { href: "/app/products/new", label: "Add product", body: "New GTIN assigned automatically", icon: Plus },
+  { href: "/app/products/new", label: "Add product", body: "Barcode number assigned automatically", icon: Plus },
   { href: "/app/generate", label: "Generate barcode", body: "EAN, GS1-128, QR, DataMatrix", icon: Barcode },
   { href: "/app/labels", label: "Print labels", body: "PDF sheets or Zebra ZPL", icon: Printer },
   { href: "/app/bulk", label: "Bulk import", body: "Upload products from CSV", icon: FileSpreadsheet },
@@ -64,12 +65,12 @@ export default async function DashboardPage() {
   soon.setUTCDate(soon.getUTCDate() + 30);
   const planUntil = user.company?.planUntil ?? null;
   const planSoon = Boolean(planUntil && planUntil.getTime() - now.getTime() < 7 * 24 * 60 * 60 * 1000 && planUntil.getTime() > now.getTime());
-  const [products, barcodes, scans, printJobs, prefixes, recent, chartEvents, expiring, recentReports, activeProducts] = await Promise.all([
+  const [products, barcodes, scans, printJobs, usage, recent, chartEvents, expiring, recentReports, activeProducts] = await Promise.all([
     db.product.count({ where: { companyId } }),
     db.barcode.count({ where: { companyId } }),
     db.scanEvent.count({ where: { companyId, createdAt: { gte: since } } }),
     db.printJob.aggregate({ where: { companyId }, _sum: { labelCount: true } }),
-    db.gs1Prefix.findMany({ where: { companyId }, include: { _count: { select: { products: true } } } }),
+    getLabelForgeUsage(user.company?.countryCode ?? "IN"),
     db.auditLog.findMany({
       where: { companyId },
       orderBy: { createdAt: "desc" },
@@ -134,11 +135,9 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      {prefixes.some((p) => p.nextItemRef / Math.max(1, prefixCapacity(p.prefix)) >= 0.8) && (
+      {usage.used / usage.capacity >= 0.8 && (
         <div className="mb-6">
-          <Alert kind="info">
-            A GTIN prefix is more than 80% used. Check capacity below, and add another prefix in Settings if needed.
-          </Alert>
+          <Alert kind="info">The {usage.countryCode} LabelForge country-code range is more than 80% used.</Alert>
         </div>
       )}
 
@@ -164,17 +163,12 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      {prefixes.length === 0 && (
-        <div className="mb-6">
-          <Alert kind="info">
-            Add your GS1 company prefix in{" "}
-            <Link href="/app/settings" className="font-semibold underline">
-              Settings
-            </Link>{" "}
-            so new products get GTINs automatically.
-          </Alert>
-        </div>
-      )}
+      <div className="mb-6">
+        <Alert kind="info">
+          New products get a unique LabelForge code such as {(user.company?.countryCode ?? "IN")}00000000001. Company country:{" "}
+          {countryName(user.company?.countryCode)}.
+        </Alert>
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Products" value={products.toLocaleString("en-IN")} icon={<Package className="h-4 w-4" />} tone="indigo" />
@@ -268,40 +262,23 @@ export default async function DashboardPage() {
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <Card>
-          <h2 className="font-semibold text-slate-900">GTIN capacity</h2>
-          <p className="text-sm text-slate-500">How many product numbers each prefix has left.</p>
-          {prefixes.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-500">No prefixes yet.</p>
-          ) : (
-            <ul className="mt-5 space-y-5">
-              {prefixes.map((p) => {
-                const capacity = prefixCapacity(p.prefix);
-                const pct = Math.min(100, (p.nextItemRef / capacity) * 100);
-                return (
-                  <li key={p.id}>
-                    <div className="flex items-baseline justify-between gap-3 text-sm">
-                      <span className="font-mono font-medium text-slate-800">
-                        {p.prefix}
-                        <span className="ml-2 font-sans text-xs font-normal text-slate-500">
-                          {p.kind}
-                          {p.label && ` - ${p.label}`}
-                        </span>
-                      </span>
-                      <span className="text-xs text-slate-500">
-                        {p.nextItemRef.toLocaleString("en-IN")} / {capacity.toLocaleString("en-IN")} used
-                      </span>
-                    </div>
-                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className="h-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-500"
-                        style={{ width: `${Math.max(pct, 1)}%` }}
-                      />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <h2 className="font-semibold text-slate-900">LabelForge country codes</h2>
+          <p className="text-sm text-slate-500">Country codes issued for {countryName(user.company?.countryCode)}.</p>
+          <div className="mt-5">
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="font-mono font-medium text-slate-800">{usage.countryCode}</span>
+              <span className="text-xs text-slate-500">
+                {usage.used.toLocaleString("en-IN")} / {usage.capacity.toLocaleString("en-IN")} used
+              </span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-500"
+                style={{ width: `${Math.max(Math.min(100, (usage.used / usage.capacity) * 100), usage.used ? 1 : 0)}%` }}
+              />
+            </div>
+            <p className="mt-2 text-xs text-slate-500">{usage.remaining.toLocaleString("en-IN")} numbers left.</p>
+          </div>
         </Card>
 
         <Card>

@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
-import { buildGtin13, gtinError, gtinLookupKeys, isStoreLocalGtin, prefixCapacity, toGtin14 } from "./barcode/gtin";
+import { buildGtin13, gtinError, gtinLookupKeys, isLabelForgeGtin, isStoreLocalGtin, prefixCapacity, toGtin14 } from "./barcode/gtin";
 
 export const ProductSchema = z.object({
   name: z.string().min(2, "Enter the product name").max(200),
@@ -9,6 +9,7 @@ export const ProductSchema = z.object({
   sku: z.string().max(60).optional(),
   gtin: z
     .string()
+    .transform((v) => v.trim().toUpperCase())
     .superRefine((v, ctx) => {
       const err = gtinError(v);
       if (err) ctx.addIssue({ code: "custom", message: err });
@@ -55,7 +56,7 @@ export async function assignGtin(tx: Prisma.TransactionClient, companyId: string
     const taken = await tx.product.findFirst({
       where: {
         gtin: { in: gtinLookupKeys(gtin) },
-        ...(isStoreLocalGtin(gtin) ? { companyId } : {}),
+        ...(!isStoreLocalGtin(gtin) ? {} : { companyId }),
       },
     });
     if (!taken) return gtin;
@@ -78,6 +79,11 @@ export async function assertGtinAvailable(
   if (existing?.companyId === companyId) throw new Error(`GTIN ${gtin} is already used by another product`);
   if (existing && !isStoreLocalGtin(gtin)) {
     throw new Error(`GTIN ${gtin} is already registered by another company`);
+  }
+
+  if (isLabelForgeGtin(gtin)) {
+    if (existing) throw new Error(`GTIN ${gtin} is already registered by another company`);
+    return;
   }
 
   if (isStoreLocalGtin(gtin)) return;

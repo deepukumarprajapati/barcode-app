@@ -17,12 +17,25 @@ const INITIAL_ROWS: ProductRow[] = [
   { id: 2, name: "Hand Wash", sizes: 2, variants: 1 },
 ];
 
-export function SkuCalculator() {
+export function SkuCalculator({
+  starterName,
+  starterLimit,
+  businessName,
+  businessPriceInr,
+}: {
+  starterName: string;
+  starterLimit: number | null;
+  businessName: string;
+  businessPriceInr: number;
+}) {
   const [rows, setRows] = useState<ProductRow[]>(INITIAL_ROWS);
   const [nextId, setNextId] = useState(3);
 
   const totalSkus = rows.reduce((sum, r) => sum + Math.max(1, r.sizes) * Math.max(1, r.variants), 0);
-  const recommended = totalSkus <= 25 ? "Starter (Free)" : "Business (Rs. 499/mo)";
+  const starterFits = starterLimit == null || totalSkus <= starterLimit;
+  const recommended = starterFits
+    ? `${starterName} (Free)`
+    : `${businessName} (Rs. ${businessPriceInr.toLocaleString("en-IN")}/mo)`;
 
   function updateRow(id: number, patch: Partial<ProductRow>) {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));

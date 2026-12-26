@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { formatMonthYear, productCode, type CodeKind } from "@/lib/barcode/product-codes";
-import { planFor } from "@/lib/billing/plans";
+import { loadPlanFor } from "@/lib/billing/catalog";
 import { db } from "@/lib/db";
 import { getLayout, type LabelItem } from "@/lib/labels/layouts";
 import { generateLabelPdf } from "@/lib/labels/pdf";
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
     db.gs1Prefix.findFirst({ where: { companyId, kind: "GS1" }, orderBy: { createdAt: "asc" } }),
   ]);
   const productMap = new Map(products.map((p) => [p.id, p]));
-  const plan = planFor(company);
+  const plan = await loadPlanFor(company);
   if (format === "zpl" && !plan.zplExport && !preview) {
     return Response.json({ error: "Zebra ZPL export is included in the Business plan. Upgrade on the Billing page." }, { status: 403 });
   }
@@ -131,6 +131,7 @@ export async function POST(request: Request) {
 
     const copies = preview ? (layout.sheet ? Math.min(item.copies, perPage) : 1) : item.copies;
     for (let c = 0; c < copies; c++) {
+      if (preview && layout.sheet && labels.length >= perPage) break;
       const serial = serialize ? newSerial() : codeKind === "pallet" ? String(randomInt(1, 1_000_000_000)) : undefined;
       let code;
       try {
@@ -155,6 +156,7 @@ export async function POST(request: Request) {
         records.push({ productId: product.id, batchId: batch?.id ?? null, symbology: code.symbology, data: code.data, serial: serial ?? null });
       }
     }
+    if (preview && layout.sheet && labels.length >= perPage) break;
   }
 
   if (preview) {

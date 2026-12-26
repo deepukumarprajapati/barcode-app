@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { PlanTier } from "@/generated/prisma/browser";
-import { Alert, Button, Card } from "@/components/ui";
-import { PLAN_LIST } from "@/lib/billing/plans";
+import { Alert, Button, Card, Input } from "@/components/ui";
+import type { PlanInfo } from "@/lib/billing/plans";
 
 declare global {
   interface Window {
@@ -23,9 +23,20 @@ function loadRazorpayScript(): Promise<boolean> {
   });
 }
 
-export function BillingClient({ activeTier, razorpayLive }: { activeTier: PlanTier; razorpayLive: boolean }) {
+export function BillingClient({
+  activeTier,
+  razorpayLive,
+  plans,
+  publicOffers,
+}: {
+  activeTier: PlanTier;
+  razorpayLive: boolean;
+  plans: PlanInfo[];
+  publicOffers: { id: string; code: string; label: string }[];
+}) {
   const router = useRouter();
   const [busyPlan, setBusyPlan] = useState<PlanTier | null>(null);
+  const [offerCode, setOfferCode] = useState("");
   const [message, setMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
 
   async function upgrade(plan: "BUSINESS" | "ENTERPRISE") {
@@ -35,11 +46,17 @@ export function BillingClient({ activeTier, razorpayLive }: { activeTier: PlanTi
       const res = await fetch("/api/billing/order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan }),
+        body: JSON.stringify({ plan, offerCode: offerCode.trim() || undefined }),
       });
       const order = await res.json();
       if (!res.ok) {
         setMessage({ kind: "error", text: order.error ?? "Could not start checkout" });
+        return;
+      }
+
+      if (order.mode === "free") {
+        setMessage({ kind: "success", text: `Offer applied. ${order.planName} is now active.` });
+        router.refresh();
         return;
       }
 
@@ -117,8 +134,27 @@ export function BillingClient({ activeTier, razorpayLive }: { activeTier: PlanTi
       )}
       {message && <Alert kind={message.kind}>{message.text}</Alert>}
 
+      {publicOffers.length > 0 && (
+        <Alert kind="info">
+          {publicOffers.map((offer) => `${offer.label} Code: ${offer.code}`).join(" ")}
+        </Alert>
+      )}
+
+      <div className="max-w-sm">
+        <label htmlFor="offerCode" className="block text-sm font-medium text-slate-700">
+          Offer code
+        </label>
+        <Input
+          id="offerCode"
+          value={offerCode}
+          onChange={(event) => setOfferCode(event.target.value)}
+          placeholder="Enter an offer code"
+          className="mt-1.5"
+        />
+      </div>
+
       <div className="grid gap-6 md:grid-cols-3">
-        {PLAN_LIST.map((plan) => {
+        {plans.map((plan) => {
           const isCurrent = plan.id === activeTier;
           return (
             <Card key={plan.id} className={`flex flex-col ${isCurrent ? "ring-2 ring-indigo-600" : ""}`}>

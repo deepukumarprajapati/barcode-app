@@ -8,7 +8,7 @@ import { buttonClass } from "@/components/ui";
 export const metadata: Metadata = {
   title: "Product barcode lookup & verification",
   description:
-    "Search any product by barcode number (EAN-13, GTIN-14, or GS1 code) or scan with your camera to verify MRP, batch, expiry, and manufacturer details.",
+    "Search any product by barcode, including LabelForge country codes such as IN00000000001, or scan with your camera to verify MRP, batch, expiry, and manufacturer details.",
   keywords: ["barcode lookup India", "GTIN search", "EAN-13 product checker", "verify product barcode", "scan barcode online"],
   alternates: { canonical: "/summary" },
 };
@@ -16,8 +16,8 @@ export const metadata: Metadata = {
 const steps = [
   {
     icon: Keyboard,
-    title: "Type the barcode number",
-    body: "Enter the number printed under the barcode, such as 02509876000001. Add the batch number if you want that batch.",
+    title: "Type the barcode",
+    body: "Enter the code printed under the barcode, such as 02509876000001 or IN00000000001. Add the batch number if you want that batch.",
   },
   {
     icon: ScanLine,
@@ -62,7 +62,7 @@ export default function SummaryIndexPage() {
             </span>
           </h1>
           <p className="mx-auto mt-4 max-w-md text-base leading-relaxed text-slate-600">
-            Type the barcode number or scan the code to see the product, its MRP, batch and expiry, and whether it is genuine. You can also enter the batch number printed on the pack. If the barcode is not registered here, we look it up in a public product catalog.
+            Type the barcode or scan the code to see the product, its MRP, batch and expiry, and whether it is genuine. You can also enter the batch number printed on the pack. If the barcode is not registered here, we look it up in a public product catalog.
           </p>
         </div>
 
@@ -71,7 +71,7 @@ export default function SummaryIndexPage() {
         </div>
 
         <p className="mt-4 text-center text-xs text-slate-500">
-          Accepts EAN-13, GTIN-14, GS1 element strings such as (01)...(10)..., and Digital Link URLs. The batch field is optional.
+          Accepts EAN-13, GTIN-14, LabelForge country codes such as IN00000000001, GS1 element strings such as (01)...(10)..., and Digital Link URLs. The batch field is optional.
         </p>
 
         <ol className="mt-14 grid gap-4 sm:grid-cols-3">

@@ -3,7 +3,8 @@
 import { useActionState } from "react";
 import type { Company } from "@/generated/prisma/browser";
 import { Button, Field, FormMessage, Input, Select, Textarea } from "@/components/ui";
-import { addPrefix, deleteAccount, updateCompany } from "./actions";
+import { COUNTRIES } from "@/lib/countries";
+import { deleteAccount, updateCompany } from "./actions";
 
 export function CompanyForm({ company }: { company: Company }) {
   const [state, action, pending] = useActionState(updateCompany, undefined);
@@ -17,6 +18,15 @@ export function CompanyForm({ company }: { company: Company }) {
     <form action={action} className="mt-4 space-y-4">
       <FormMessage state={state} />
       {text("name", "Company name")}
+      <Field label="Country" name="countryCode" errors={fe?.countryCode}>
+        <Select id="countryCode" name="countryCode" defaultValue={company.countryCode || "IN"} required>
+          {COUNTRIES.map((country) => (
+            <option key={country.code} value={country.code}>
+              {country.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         {text("gstin", "GSTIN")}
         {text("fssaiNo", "FSSAI licence no.", "Food businesses only")}
@@ -34,36 +44,6 @@ export function CompanyForm({ company }: { company: Company }) {
         {text("email", "Customer care email")}
       </div>
       <Button disabled={pending}>{pending ? "Saving..." : "Save details"}</Button>
-    </form>
-  );
-}
-
-export function PrefixForm() {
-  const [state, action, pending] = useActionState(addPrefix, undefined);
-  const fe = state?.fieldErrors;
-  return (
-    <form action={action} className="mt-4 space-y-3 border-t border-slate-100 pt-4">
-      <FormMessage state={state} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Prefix" name="prefix" errors={fe?.prefix}>
-          <Input id="prefix" name="prefix" inputMode="numeric" placeholder="8901234" required />
-        </Field>
-        <Field label="Type" name="kind">
-          <Select id="kind" name="kind" defaultValue="GS1">
-            <option value="GS1">GS1 company prefix</option>
-            <option value="RCN">Restricted circulation (20-29)</option>
-          </Select>
-        </Field>
-        <Field label="Label (optional)" name="label">
-          <Input id="label" name="label" placeholder="Main brand" />
-        </Field>
-        <Field label="Next item number" name="startAt" errors={fe?.startAt} hint="Skip numbers you already used">
-          <Input id="startAt" name="startAt" type="number" min={0} defaultValue={0} />
-        </Field>
-      </div>
-      <Button disabled={pending} variant="secondary">
-        {pending ? "Adding..." : "Add prefix"}
-      </Button>
     </form>
   );
 }

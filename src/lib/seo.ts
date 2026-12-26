@@ -1,5 +1,7 @@
+import { getConfig } from "@/lib/config";
+
 export function siteUrl(): string {
-  return (process.env.APP_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+  return getConfig().appUrl;
 }
 
 /** Safely serialises a JSON-LD object for inline <script type="application/ld+json">. */

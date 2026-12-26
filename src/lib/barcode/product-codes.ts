@@ -1,5 +1,6 @@
 import { buildElementString, toYymmdd, type AiField } from "./gs1";
 import { isStoreLocalGtin, toGtin14, withCheckDigit } from "./gtin";
+import { isLabelForgeCountryCode } from "./labelforge-code";
 import type { SymbologyId } from "./symbologies";
 
 export type CodeKind = "retail" | "gs1-128" | "gs1datamatrix" | "digitallink" | "carton" | "pallet" | "weight";
@@ -15,6 +16,7 @@ export const CODE_KINDS: { id: CodeKind; label: string; hint: string }[] = [
 ];
 
 export function retailSymbology(gtin: string): SymbologyId {
+  if (isLabelForgeCountryCode(gtin)) return "code128";
   switch (gtin.length) {
     case 8:
       return "ean8";
@@ -60,6 +62,9 @@ export function buildSscc(prefix: string, serialRef: string): string {
 
 export function productCode(kind: CodeKind, src: CodeSource, appUrl: string): { symbology: SymbologyId; data: string } {
   const gtin14 = toGtin14(src.gtin);
+  if (isLabelForgeCountryCode(src.gtin) && kind !== "retail" && kind !== "digitallink") {
+    throw new Error("Country-code products print as Code 128 or QR. Carton, pallet, GS1 and weight labels need a numeric GTIN.");
+  }
   switch (kind) {
     case "retail":
       return { symbology: retailSymbology(src.gtin), data: src.gtin };

@@ -6,6 +6,8 @@ import { BarcodeImage, barcodeUrl } from "@/components/barcode-image";
 import { CopyButton } from "@/components/copy-button";
 import { Card, PageHeader, buttonClass } from "@/components/ui";
 import { toGtin14 } from "@/lib/barcode/gtin";
+import { isLabelForgeCountryCode } from "@/lib/barcode/labelforge-code";
+import { countryName } from "@/lib/countries";
 import { productCode, retailSymbology } from "@/lib/barcode/product-codes";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -47,13 +49,17 @@ export default async function ProductPage({ params }: PageProps<"/app/products/[
 
   const latest = product.batches[0];
   const retail = { symbology: retailSymbology(product.gtin), data: product.gtin };
-  const gs1 = productCode("gs1-128", { gtin: product.gtin, batch: latest }, appUrl);
   const dl = productCode("digitallink", { gtin: product.gtin, batch: latest }, appUrl);
-  const codes = [
-    { title: "Retail barcode", ...retail },
-    { title: latest ? `GS1-128 (batch ${latest.batchNo})` : "GS1-128", ...gs1 },
-    { title: "Digital Link QR", ...dl },
-  ];
+  const codes = isLabelForgeCountryCode(product.gtin)
+    ? [
+        { title: "Country barcode", ...retail },
+        { title: "Lookup QR", ...dl },
+      ]
+    : [
+        { title: "Retail barcode", ...retail },
+        { title: latest ? `GS1-128 (batch ${latest.batchNo})` : "GS1-128", ...productCode("gs1-128", { gtin: product.gtin, batch: latest }, appUrl) },
+        { title: "Digital Link QR", ...dl },
+      ];
 
   const shareLinks = isLocal
     ? [
@@ -87,7 +93,7 @@ export default async function ProductPage({ params }: PageProps<"/app/products/[
     <>
       <PageHeader
         title={product.name}
-        description={`GTIN ${product.gtin} - ${product.status === "ACTIVE" ? "Active" : "Discontinued"} - ${product._count.barcodes} barcodes saved - ${product._count.scanEvents} consumer scans`}
+        description={`GTIN ${product.gtin} - ${countryName(user.company?.countryCode)} - ${product.status === "ACTIVE" ? "Active" : "Discontinued"} - ${product._count.barcodes} barcodes saved - ${product._count.scanEvents} consumer scans`}
         actions={
           <>
             <Link href={summaryPath} target="_blank" className={buttonClass("secondary")}>
@@ -209,7 +215,6 @@ export default async function ProductPage({ params }: PageProps<"/app/products/[
         <Card className="lg:col-span-3">
           <h2 className="mb-4 font-semibold text-slate-900">Product details</h2>
           <ProductForm
-            prefixes={[]}
             clientBrands={clientBrands}
             product={{
               id: product.id,

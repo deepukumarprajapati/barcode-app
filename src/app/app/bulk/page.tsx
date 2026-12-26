@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Alert, Card, PageHeader, buttonClass } from "@/components/ui";
-import { planFor } from "@/lib/billing/plans";
+import { loadPlanFor } from "@/lib/billing/catalog";
 import { requireCompany } from "@/lib/dal";
-import { db } from "@/lib/db";
 import { ImportForm } from "./import-form";
 
 export const metadata: Metadata = { title: "Bulk import" };
@@ -12,7 +11,7 @@ const COLUMNS = [
   ["name", "Required. Product name"],
   ["brand", "Optional"],
   ["sku", "Optional. Your item code"],
-  ["gtin", "Optional. Leave empty to assign from a prefix"],
+  ["gtin", "Optional. Leave empty to assign a LabelForge country code"],
   ["mrp", "Optional. Number, e.g. 45.00"],
   ["net_quantity", "Optional, e.g. 100"],
   ["unit", "Optional, e.g. g, kg, ml, pcs"],
@@ -29,12 +28,8 @@ const COLUMNS = [
 ];
 
 export default async function BulkPage() {
-  const { companyId, user } = await requireCompany();
-  const plan = planFor(user.company!);
-  const prefixes = await db.gs1Prefix.findMany({
-    where: { companyId },
-    select: { id: true, prefix: true, kind: true, label: true },
-  });
+  const { user } = await requireCompany();
+  const plan = await loadPlanFor(user.company!);
 
   return (
     <>
@@ -42,7 +37,7 @@ export default async function BulkPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="space-y-4">
           {plan.bulkImport ? (
-            <ImportForm prefixes={prefixes} />
+            <ImportForm />
           ) : (
             <>
               <Alert kind="error">Bulk CSV import is included in the Business plan.</Alert>

@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { Alert, Button, Field, Input, Select } from "@/components/ui";
+import { Alert, Button, Field, Input } from "@/components/ui";
 import { importProducts } from "./actions";
 
-export function ImportForm({ prefixes }: { prefixes: { id: string; prefix: string; kind: string; label: string | null }[] }) {
+export function ImportForm() {
   const [state, action, pending] = useActionState(importProducts, undefined);
   return (
     <form action={action} className="space-y-4">
@@ -27,18 +27,8 @@ export function ImportForm({ prefixes }: { prefixes: { id: string; prefix: strin
           </ul>
         </Alert>
       ) : null}
-      <Field label="CSV file" name="file">
+      <Field label="CSV file" name="file" hint="Rows without a GTIN receive the next LabelForge country code, such as IN00000000001.">
         <Input id="file" name="file" type="file" accept=".csv,text/csv" required />
-      </Field>
-      <Field label="Assign missing GTINs from" name="prefixId">
-        <Select id="prefixId" name="prefixId" defaultValue={prefixes[0]?.id ?? ""}>
-          <option value="">Do not assign (every row must have a GTIN)</option>
-          {prefixes.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.prefix} ({p.kind}){p.label ? ` - ${p.label}` : ""}
-            </option>
-          ))}
-        </Select>
       </Field>
       <Button disabled={pending}>{pending ? "Importing..." : "Import products"}</Button>
     </form>

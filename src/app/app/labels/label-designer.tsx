@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Card, Field, Input, Select } from "@/components/ui";
 import { CODE_KINDS, type CodeKind } from "@/lib/barcode/product-codes";
 import { LABEL_LAYOUTS } from "@/lib/labels/layouts";
@@ -36,6 +36,118 @@ const SHOW_OPTIONS = [
   ["nutrition", "Nutrition"],
   ["storage", "Storage"],
 ] as const;
+
+function ProductMultiSelect({
+  products,
+  selectedIds,
+  onChange,
+}: {
+  products: ProductOption[];
+  selectedIds: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  const selected = products.filter((product) => selectedIds.includes(product.id));
+  const filtered = products.filter((product) =>
+    `${product.name} ${product.gtin}`.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const label =
+    selected.length === 0
+      ? "Select products"
+      : selected.length === 1
+        ? `${selected[0].name} (${selected[0].gtin})`
+        : `${selected.length} products selected`;
+
+  useEffect(() => {
+    function onPointer(event: MouseEvent) {
+      if (!root.current?.contains(event.target as Node)) {
+        setOpen(false);
+        setQuery("");
+      }
+    }
+    document.addEventListener("mousedown", onPointer);
+    return () => document.removeEventListener("mousedown", onPointer);
+  }, []);
+
+  function toggle(id: string) {
+    if (selectedIds.includes(id)) {
+      if (selectedIds.length === 1) return;
+      onChange(selectedIds.filter((item) => item !== id));
+      return;
+    }
+    onChange([...selectedIds, id]);
+  }
+
+  return (
+    <div ref={root} className="relative">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((value) => {
+            if (value) setQuery("");
+            return !value;
+          });
+        }}
+        className="flex w-full items-center justify-between rounded-xl border-0 bg-white px-3 py-2 text-left text-sm text-slate-900 shadow-xs ring-1 ring-inset ring-slate-200 hover:ring-slate-300 focus:ring-2 focus:ring-inset focus:ring-indigo-600"
+      >
+        <span className="truncate">{label}</span>
+        <span className="ml-2 text-slate-400" aria-hidden>
+          ▾
+        </span>
+      </button>
+      {open && (
+        <div className="absolute z-20 mt-1 w-full rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search product or barcode"
+            aria-label="Search products"
+          />
+          <div className="mt-2 flex gap-2">
+            <Button type="button" variant="ghost" className="px-2 py-1 text-xs" onClick={() => onChange(products.map((product) => product.id))}>
+              Select all
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="px-2 py-1 text-xs"
+              disabled={selectedIds.length <= 1}
+              onClick={() => onChange(selectedIds.slice(0, 1))}
+            >
+              Clear extra products
+            </Button>
+          </div>
+          <ul role="listbox" aria-multiselectable="true" className="mt-2 max-h-64 overflow-auto">
+            {filtered.map((product) => {
+              const checked = selectedIds.includes(product.id);
+              return (
+                <li key={product.id}>
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-2 text-sm hover:bg-slate-50">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={checked}
+                      onChange={() => toggle(product.id)}
+                    />
+                    <span>
+                      {product.name}
+                      <span className="ml-1 font-mono text-xs text-slate-500">{product.gtin}</span>
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+            {filtered.length === 0 && <li className="px-2 py-3 text-sm text-slate-500">No matching products.</li>}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function LabelDesigner({
   products,
@@ -86,16 +198,29 @@ export function LabelDesigner({
   const total = rows.reduce((n, r) => n + (r.copies || 0), 0);
   const canSerialize = planAllowsSerial && (codeKind === "gs1datamatrix" || codeKind === "digitallink");
   const outputFormat = layout.kind === "sheet" ? "pdf" : format;
+  const selectedIds = rows.map((row) => row.productId);
 
   function updateRow(i: number, patch: Partial<Row>) {
     setRows((prev) =>
       prev.map((r, idx) => {
         if (idx !== i) return r;
-        const next = { ...r, ...patch };
-        if (patch.productId) next.batchId = products.find((p) => p.id === patch.productId)?.batches[0]?.id ?? "";
-        return next;
+        return { ...r, ...patch };
       }),
     );
+  }
+
+  function setSelectedProducts(ids: string[]) {
+    const unique = products.filter((product) => ids.includes(product.id)).map((product) => product.id);
+    if (unique.length === 0) return;
+    setRows((prev) => {
+      const previous = new Map(prev.map((row) => [row.productId, row]));
+      return unique.map((id) => {
+        const existing = previous.get(id);
+        if (existing) return existing;
+        const product = products.find((item) => item.id === id)!;
+        return { productId: id, batchId: product.batches[0]?.id ?? "", copies: 10 };
+      });
+    });
   }
 
   const requestBody = JSON.stringify({
@@ -168,66 +293,52 @@ export function LabelDesigner({
       <div className="space-y-6 xl:col-span-3">
         <Card className="space-y-4">
           <h2 className="font-semibold text-slate-900">Products</h2>
+          <Field label="Select products" name="products" hint="Open the dropdown and tick every product you want to print.">
+            <ProductMultiSelect products={products} selectedIds={selectedIds} onChange={setSelectedProducts} />
+          </Field>
           {rows.map((row, i) => {
             const product = products.find((p) => p.id === row.productId)!;
             return (
-              <div key={i} className="space-y-2">
-              {product.gaps.length > 0 && (
-                <Alert kind="info">
-                  {product.name} is missing {product.gaps.join(", ")}. Fill these on the product before printing.
-                </Alert>
-              )}
-              <div
-                key={i}
-                className="grid gap-2 sm:grid-cols-[1fr_6rem_auto] xl:grid-cols-[minmax(12rem,1fr)_12rem_6rem_auto]"
-              >
-                <Select
-                  className="sm:col-span-3 xl:col-span-1"
-                  value={row.productId}
-                  onChange={(e) => updateRow(i, { productId: e.target.value })}
-                >
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.gtin})
-                    </option>
-                  ))}
-                </Select>
-                <Select value={row.batchId} onChange={(e) => updateRow(i, { batchId: e.target.value })}>
-                  <option value="">No batch</option>
-                  {product.batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.batchNo}
-                      {b.expiry ? ` (exp ${b.expiry})` : ""}
-                    </option>
-                  ))}
-                </Select>
-                <Input
-                  type="number"
-                  min={1}
-                  max={5000}
-                  value={row.copies}
-                  onChange={(e) => updateRow(i, { copies: Number(e.target.value) })}
-                  aria-label="Copies"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={rows.length === 1}
-                  onClick={() => setRows((prev) => prev.filter((_, idx) => idx !== i))}
-                >
-                  Remove
-                </Button>
-              </div>
+              <div key={row.productId} className="space-y-2">
+                {product.gaps.length > 0 && (
+                  <Alert kind="info">
+                    {product.name} is missing {product.gaps.join(", ")}. Fill these on the product before printing.
+                  </Alert>
+                )}
+                <div className="grid gap-2 sm:grid-cols-[1fr_12rem_6rem_auto]">
+                  <p className="flex items-center text-sm font-medium text-slate-900">
+                    {product.name}
+                    <span className="ml-2 font-mono text-xs font-normal text-slate-500">{product.gtin}</span>
+                  </p>
+                  <Select value={row.batchId} onChange={(e) => updateRow(i, { batchId: e.target.value })}>
+                    <option value="">No batch</option>
+                    {product.batches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.batchNo}
+                        {b.expiry ? ` (exp ${b.expiry})` : ""}
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    value={row.copies}
+                    onChange={(e) => updateRow(i, { copies: Number(e.target.value) })}
+                    aria-label={`Copies for ${product.name}`}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={rows.length === 1}
+                    onClick={() => setSelectedProducts(selectedIds.filter((id) => id !== row.productId))}
+                  >
+                    Remove
+                  </Button>
+                </div>
               </div>
             );
           })}
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setRows((prev) => [...prev, { productId: products[0].id, batchId: products[0].batches[0]?.id ?? "", copies: 10 }])}
-          >
-            Add another product
-          </Button>
 
           <div className="border-t border-slate-100 pt-4">
             <h2 className="font-semibold text-slate-900">Printed on the label</h2>
@@ -348,7 +459,7 @@ export function LabelDesigner({
         )}
         {error && <Alert kind="error">{error}</Alert>}
         <Button className="w-full" onClick={generate} disabled={busy || total < 1}>
-          {busy ? "Generating..." : `Generate ${total.toLocaleString("en-IN")} labels`}
+          {busy ? "Generating..." : `Generate ${total.toLocaleString("en-IN")} ${total === 1 ? "label" : "labels"}`}
         </Button>
         {layout.sheet && (
           <p className="text-xs text-slate-500">

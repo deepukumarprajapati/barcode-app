@@ -41,6 +41,16 @@ describe("inspectBarcode", () => {
     });
   });
 
+  it("reads a LabelForge country code", () => {
+    const result = inspectBarcode("IN00000000001");
+    expect(result).toMatchObject({
+      ok: true,
+      title: "LabelForge country code",
+      lookupGtin: "IN00000000001",
+      symbology: "code128",
+    });
+  });
+
   it("reads a GS1 element string", () => {
     const result = inspectBarcode("(01)08901207040337(10)BB261219");
     expect(result).toMatchObject({

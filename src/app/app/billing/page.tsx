@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Badge, Card, PageHeader } from "@/components/ui";
-import { PLANS, effectivePlan } from "@/lib/billing/plans";
+import { loadPlanFor, loadPlanList, loadPublicOffers } from "@/lib/billing/catalog";
+import { effectivePlan } from "@/lib/billing/plans";
 import { isRazorpayConfigured } from "@/lib/billing/razorpay";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
@@ -10,18 +11,22 @@ export const metadata: Metadata = { title: "Billing & Plans" };
 
 export default async function BillingPage() {
   const { companyId } = await requireCompany();
-  const [company, productCount, payments] = await Promise.all([
+  const [company, productCount, payments, plans, publicOffers] = await Promise.all([
     db.company.findUniqueOrThrow({ where: { id: companyId } }),
     db.product.count({ where: { companyId } }),
     db.payment.findMany({
       where: { companyId },
       orderBy: { createdAt: "desc" },
       take: 25,
+      include: { offer: { select: { code: true } } },
     }),
+    loadPlanList(),
+    loadPublicOffers(),
   ]);
 
   const activeTier = effectivePlan(company.plan, company.planUntil);
-  const currentPlan = PLANS[activeTier];
+  const currentPlan = await loadPlanFor(company);
+  const planNames = Object.fromEntries(plans.map((plan) => [plan.id, plan.name]));
 
   return (
     <>
@@ -54,7 +59,12 @@ export default async function BillingPage() {
         </div>
       </Card>
 
-      <BillingClient activeTier={activeTier} razorpayLive={isRazorpayConfigured()} />
+      <BillingClient
+        activeTier={activeTier}
+        razorpayLive={isRazorpayConfigured()}
+        plans={plans}
+        publicOffers={publicOffers.map((offer) => ({ id: offer.id, code: offer.code, label: offer.publicLabel ?? offer.name }))}
+      />
 
       <Card className="mt-6 overflow-x-auto p-0">
         <h2 className="px-6 pt-6 font-semibold text-slate-900">Payment history</h2>
@@ -67,6 +77,7 @@ export default async function BillingPage() {
                 <th className="px-4 py-3">Date</th>
                 <th className="px-4 py-3">Plan</th>
                 <th className="px-4 py-3">Amount</th>
+                <th className="px-4 py-3">Offer</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Order ID</th>
                 <th className="px-4 py-3">Receipt</th>
@@ -78,16 +89,17 @@ export default async function BillingPage() {
                   <td className="whitespace-nowrap px-4 py-2 text-slate-600">
                     {p.createdAt.toLocaleString("en-IN")}
                   </td>
-                  <td className="px-4 py-2 font-medium">{PLANS[p.plan].name}</td>
+                  <td className="px-4 py-2 font-medium">{planNames[p.plan] ?? p.plan}</td>
                   <td className="px-4 py-2">Rs. {(p.amountPaise / 100).toLocaleString("en-IN")}</td>
+                  <td className="px-4 py-2 font-mono text-xs text-slate-500">{p.offer?.code ?? "-"}</td>
                   <td className="px-4 py-2">
-                    <Badge tone={p.status === "PAID" ? "green" : p.status === "FAILED" ? "red" : "amber"}>
+                    <Badge tone={p.status === "PAID" ? "green" : p.status === "FAILED" || p.status === "REFUNDED" ? "red" : "amber"}>
                       {p.status.toLowerCase()}
                     </Badge>
                   </td>
                   <td className="px-4 py-2 font-mono text-xs text-slate-500">{p.razorpayOrderId}</td>
                   <td className="px-4 py-2">
-                    {p.status === "PAID" ? (
+                    {p.status === "PAID" || p.status === "REFUNDED" ? (
                       <a href={`/api/billing/invoice/${p.id}`} className="text-indigo-600 hover:underline">
                         {p.invoiceNo ?? "Download receipt"}
                       </a>

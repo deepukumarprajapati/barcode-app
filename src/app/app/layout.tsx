@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import type { NavItem } from "@/components/app-nav";
 import { Shell, ShellHeader } from "@/components/shell";
-import { PLANS, effectivePlan } from "@/lib/billing/plans";
+import { loadPlanFor } from "@/lib/billing/catalog";
+import { effectivePlan } from "@/lib/billing/plans";
 import { requireCompany } from "@/lib/dal";
 
 const NAV: NavItem[] = [
@@ -22,12 +24,13 @@ const NAV: NavItem[] = [
 async function Header() {
   const { user } = await requireCompany();
   const plan = user.company ? effectivePlan(user.company.plan, user.company.planUntil) : "STARTER";
+  const planInfo = user.company ? await loadPlanFor(user.company) : null;
   return (
     <ShellHeader
       title={user.company?.name ?? ""}
       userName={user.name}
       subtitle={user.role === "OWNER" ? "Owner" : "Member"}
-      badge={{ label: `${PLANS[plan].name} plan`, tone: plan === "STARTER" ? "slate" : "indigo" }}
+      badge={{ label: `${planInfo?.name ?? "Starter"} plan`, tone: plan === "STARTER" ? "slate" : "indigo" }}
     />
   );
 }
@@ -44,10 +47,20 @@ function SidebarFooter() {
   );
 }
 
-export default function AppLayout({ children }: LayoutProps<"/app">) {
+async function AppShell({ children }: { children: React.ReactNode }) {
+  await requireCompany();
   return (
     <Shell nav={NAV} home="/app" header={<Header />} footer={<SidebarFooter />}>
       {children}
     </Shell>
   );
 }
+
+export default function AppLayout({ children }: LayoutProps<"/app">) {
+  return (
+    <Suspense fallback={<div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-400">Loading...</div>}>
+      <AppShell>{children}</AppShell>
+    </Suspense>
+  );
+}
+

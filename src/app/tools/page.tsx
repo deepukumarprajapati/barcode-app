@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Barcode, QrCode, ScanLine } from "lucide-react";
+import { Barcode, FileSpreadsheet, QrCode, ScanLine } from "lucide-react";
 import { FreeToolsHashRedirect } from "@/components/free-tools-hash-redirect";
 
 export const metadata: Metadata = {
@@ -29,6 +29,12 @@ const tools = [
     title: "Make a QR code",
     body: "Create a QR for a website link, WhatsApp number, UPI ID, or plain text, then download a PNG or PDF.",
   },
+  {
+    href: "/tools/sheet",
+    icon: FileSpreadsheet,
+    title: "CSV barcode sheet",
+    body: "Upload a CSV of barcode numbers and download one printable PDF sheet.",
+  },
 ];
 
 export default function ToolsPage() {
@@ -39,11 +45,11 @@ export default function ToolsPage() {
         <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">Free tools</p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Free barcode tools</h1>
         <p className="mt-3 text-base leading-relaxed text-slate-600">
-          No account needed. Open one tool at a time to check a barcode, make barcodes, or create a QR code.
+          No account needed. Open one tool at a time to check a barcode, make barcodes, create a QR code, or print a CSV sheet.
         </p>
       </div>
 
-      <div className="mt-8 grid gap-4 md:grid-cols-3">
+      <div className="mt-8 grid gap-4 md:grid-cols-2">
         {tools.map((tool) => (
           <Link
             key={tool.href}

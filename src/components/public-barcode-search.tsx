@@ -43,7 +43,7 @@ export function PublicBarcodeSearch({
     find: "Find product",
     scan: "Scan",
     stop: "Stop",
-    placeholder: "Enter barcode number",
+    placeholder: "Enter barcode, such as IN00000000001",
     barcodeId: "Barcode ID",
   };
   const router = useRouter();

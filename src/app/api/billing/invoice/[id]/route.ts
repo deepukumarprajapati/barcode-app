@@ -1,3 +1,4 @@
+import { loadPlans } from "@/lib/billing/catalog";
 import { buildInvoicePdf } from "@/lib/billing/invoice";
 import { nextInvoiceNo } from "@/lib/billing/invoice-no";
 import { db } from "@/lib/db";
@@ -17,10 +18,12 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     await db.payment.update({ where: { id: payment.id }, data: { invoiceNo } });
   }
 
+  const plans = await loadPlans();
   const pdf = buildInvoicePdf({
     invoiceNo,
     paidAt: payment.periodStart ?? payment.createdAt,
     plan: payment.plan,
+    planName: plans[payment.plan].name,
     amountPaise: payment.amountPaise,
     company: payment.company,
   });

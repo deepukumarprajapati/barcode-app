@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -26,7 +27,8 @@ import {
 import { Logo } from "@/components/logo";
 import { SkuCalculator } from "@/components/sku-calculator";
 import { buttonClass, cn } from "@/components/ui";
-import { PLAN_LIST } from "@/lib/billing/plans";
+import { loadPlanList, loadPlans, loadPublicOffers } from "@/lib/billing/catalog";
+import { supportContact } from "@/lib/config";
 import { safeJsonLd, siteUrl } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -37,7 +39,7 @@ const features = [
   {
     icon: Layers,
     title: "Automatic GTIN management",
-    body: "Add your GS1 India prefix once. Every new product gets the next valid GTIN with the correct check digit, and duplicates are blocked.",
+    body: "Each new product gets the next LabelForge country code, such as IN00000000001. Duplicates are blocked across every company.",
   },
   {
     icon: Barcode,
@@ -92,8 +94,8 @@ const stats = [
 ];
 
 const steps = [
-  { title: "Add your prefix", body: "Enter your GS1 India company prefix, or a restricted circulation prefix for in-store items." },
-  { title: "Create products", body: "Add products one by one or import a CSV. Each gets its GTIN and barcodes instantly." },
+  { title: "Get your numbers", body: "LabelForge assigns each new product a unique country code, such as IN for India, plus a serial. Every country in the portal has its own range." },
+  { title: "Create products", body: "Add products one by one or import a CSV. Each product gets its own barcode number." },
   { title: "Print and verify", body: "Print compliant labels, then let staff and customers verify every pack with a scan." },
 ];
 
@@ -104,7 +106,7 @@ const faqs = [
   },
   {
     q: "Do I need a GS1 India licence?",
-    a: "To sell in retail chains and marketplaces, yes: GTINs must come from a GS1 India company prefix. For items sold only in your own store, you can use a restricted circulation prefix (20-29).",
+    a: "LabelForge issues its own country codes, such as IN00000000001. You do not add a GS1 prefix. If a pack already has a barcode printed on it, you can type that number when you add the product.",
   },
   {
     q: "Which printers are supported?",
@@ -186,26 +188,119 @@ function LabelPreview() {
   );
 }
 
-export default function Home() {
-  const base = siteUrl();
-  const supportPhone = process.env.NEXT_PUBLIC_SUPPORT_PHONE?.trim() || "";
-  const whatsappNumber = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER?.replace(/\D/g, "") || "";
+async function LiveSkuCalculator() {
+  const plans = await loadPlans();
+  return (
+    <SkuCalculator
+      starterName={plans.STARTER.name}
+      starterLimit={plans.STARTER.maxProducts}
+      businessName={plans.BUSINESS.name}
+      businessPriceInr={plans.BUSINESS.priceInr}
+    />
+  );
+}
+
+async function FreePlanCtaCopy() {
+  const plans = await loadPlans();
+  const limit = plans.STARTER.maxProducts;
+  return (
+    <p className="mx-auto mt-4 max-w-xl text-indigo-100">
+      {limit == null
+        ? "Start free. Set up in five minutes, no credit card required."
+        : `Free for up to ${limit} products. Set up in five minutes, no credit card required.`}
+    </p>
+  );
+}
+
+async function PricingSection() {
+  const [plans, publicOffers] = await Promise.all([loadPlanList(), loadPublicOffers()]);
   const appSchema = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     name: "LabelForge",
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
-    url: base,
+    url: siteUrl(),
     description:
       "GS1 barcode, GTIN management, compliant label printing (PDF & Zebra ZPL), and anti-counterfeit product verification software for Indian brands.",
-    offers: PLAN_LIST.map((p) => ({
+    offers: plans.map((p) => ({
       "@type": "Offer",
       name: p.name,
       price: p.priceInr,
       priceCurrency: "INR",
     })),
   };
+
+  return (
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(appSchema) }} />
+      <section id="pricing" className="scroll-mt-20 bg-slate-50/70 py-24">
+        <div className="mx-auto max-w-7xl px-6">
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="text-sm font-semibold uppercase tracking-wider text-indigo-600">Pricing</p>
+            <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Simple pricing in rupees</h2>
+            <p className="mt-4 text-slate-600">Start free. Upgrade when you grow. Cancel anytime.</p>
+            {publicOffers.length > 0 && (
+              <ul className="mx-auto mt-6 max-w-xl space-y-2 text-sm text-indigo-700">
+                {publicOffers.map((offer) => (
+                  <li key={offer.id} className="rounded-xl bg-indigo-50 px-4 py-2">
+                    {offer.publicLabel}
+                    {offer.code ? ` Use code ${offer.code} at checkout.` : ""}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="mx-auto mt-14 grid max-w-5xl gap-6 lg:grid-cols-3">
+            {plans.map((p) => {
+              const popular = p.id === "BUSINESS";
+              return (
+                <div
+                  key={p.id}
+                  className={cn(
+                    "relative flex flex-col rounded-3xl bg-white p-8",
+                    popular ? "shadow-2xl shadow-indigo-900/10 ring-2 ring-indigo-600" : "ring-1 ring-slate-200",
+                  )}
+                >
+                  {popular && (
+                    <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-indigo-600 px-3 py-1 text-xs font-semibold text-white">
+                      Most popular
+                    </span>
+                  )}
+                  <h3 className="text-lg font-semibold text-slate-900">{p.name}</h3>
+                  <p className="mt-1 text-sm text-slate-500">{p.tagline}</p>
+                  <p className="mt-6 flex items-baseline gap-1">
+                    <span className="text-4xl font-bold tracking-tight text-slate-900">
+                      {p.priceInr === 0 ? "Free" : `Rs. ${p.priceInr.toLocaleString("en-IN")}`}
+                    </span>
+                    {p.priceInr > 0 && <span className="text-sm text-slate-500">/ month</span>}
+                  </p>
+                  <ul className="mt-6 flex-1 space-y-3 text-sm text-slate-700">
+                    {p.features.map((f) => (
+                      <li key={f} className="flex gap-2.5">
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
+                        {f}
+                      </li>
+                    ))}
+                  </ul>
+                  <Link
+                    href="/signup"
+                    className={buttonClass(popular ? "primary" : "secondary", "mt-8 w-full py-2.5")}
+                  >
+                    {p.priceInr === 0 ? "Start free" : `Choose ${p.name}`}
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+export default function Home() {
+  const { phone: supportPhone, whatsapp: whatsappNumber } = supportContact();
   const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -218,7 +313,6 @@ export default function Home() {
 
   return (
     <div className="bg-white">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(appSchema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(faqSchema) }} />
       <header className="sticky top-0 z-40 border-b border-slate-200/60 bg-white/75 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
@@ -349,7 +443,7 @@ export default function Home() {
         <div className="mx-auto max-w-7xl px-6">
           <div className="mx-auto max-w-2xl text-center">
             <p className="text-sm font-semibold uppercase tracking-wider text-indigo-400">How it works</p>
-            <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">From prefix to printed label in minutes</h2>
+            <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">From barcode number to printed label in minutes</h2>
           </div>
           <ol className="mt-14 grid gap-6 md:grid-cols-3">
             {steps.map((s, i) => (
@@ -409,7 +503,9 @@ export default function Home() {
       <section id="calculator" className="scroll-mt-20 mx-auto max-w-7xl px-6 pb-24">
         <div className="grid items-start gap-8 lg:grid-cols-12">
           <div className="lg:col-span-7">
-            <SkuCalculator />
+            <Suspense fallback={<div className="min-h-64 rounded-3xl border border-slate-200 bg-white p-6" />}>
+              <LiveSkuCalculator />
+            </Suspense>
           </div>
           <div className="rounded-3xl bg-slate-950 p-6 text-white shadow-xl sm:p-8 lg:col-span-5">
             <span className="inline-flex items-center gap-2 rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-semibold text-indigo-300 ring-1 ring-indigo-400/30">
@@ -462,57 +558,21 @@ export default function Home() {
         </div>
       </section>
 
-      <section id="pricing" className="scroll-mt-20 bg-slate-50/70 py-24">
-        <div className="mx-auto max-w-7xl px-6">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="text-sm font-semibold uppercase tracking-wider text-indigo-600">Pricing</p>
-            <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Simple pricing in rupees</h2>
-            <p className="mt-4 text-slate-600">Start free. Upgrade when you grow. Cancel anytime.</p>
-          </div>
-          <div className="mx-auto mt-14 grid max-w-5xl gap-6 lg:grid-cols-3">
-            {PLAN_LIST.map((p) => {
-              const popular = p.id === "BUSINESS";
-              return (
-                <div
-                  key={p.id}
-                  className={cn(
-                    "relative flex flex-col rounded-3xl bg-white p-8",
-                    popular ? "shadow-2xl shadow-indigo-900/10 ring-2 ring-indigo-600" : "ring-1 ring-slate-200",
-                  )}
-                >
-                  {popular && (
-                    <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-indigo-600 px-3 py-1 text-xs font-semibold text-white">
-                      Most popular
-                    </span>
-                  )}
-                  <h3 className="text-lg font-semibold text-slate-900">{p.name}</h3>
-                  <p className="mt-1 text-sm text-slate-500">{p.tagline}</p>
-                  <p className="mt-6 flex items-baseline gap-1">
-                    <span className="text-4xl font-bold tracking-tight text-slate-900">
-                      {p.priceInr === 0 ? "Free" : `Rs. ${p.priceInr.toLocaleString("en-IN")}`}
-                    </span>
-                    {p.priceInr > 0 && <span className="text-sm text-slate-500">/ month</span>}
-                  </p>
-                  <ul className="mt-6 flex-1 space-y-3 text-sm text-slate-700">
-                    {p.features.map((f) => (
-                      <li key={f} className="flex gap-2.5">
-                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
-                        {f}
-                      </li>
-                    ))}
-                  </ul>
-                  <Link
-                    href="/signup"
-                    className={buttonClass(popular ? "primary" : "secondary", "mt-8 w-full py-2.5")}
-                  >
-                    {p.priceInr === 0 ? "Start free" : `Choose ${p.name}`}
-                  </Link>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+      <Suspense
+        fallback={
+          <section id="pricing" className="scroll-mt-20 bg-slate-50/70 py-24">
+            <div className="mx-auto max-w-7xl px-6">
+              <div className="mx-auto max-w-2xl text-center">
+                <p className="text-sm font-semibold uppercase tracking-wider text-indigo-600">Pricing</p>
+                <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Simple pricing in rupees</h2>
+                <p className="mt-4 text-slate-600">Start free. Upgrade when you grow. Cancel anytime.</p>
+              </div>
+            </div>
+          </section>
+        }
+      >
+        <PricingSection />
+      </Suspense>
 
       <section className="mx-auto max-w-3xl px-6 py-24">
         <h2 className="text-center text-3xl font-bold tracking-tight text-slate-900">Frequently asked questions</h2>
@@ -537,9 +597,15 @@ export default function Home() {
           <div className="relative">
             <Zap className="mx-auto h-10 w-10 text-indigo-200" aria-hidden />
             <h2 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Print your first compliant label today</h2>
-            <p className="mx-auto mt-4 max-w-xl text-indigo-100">
-              Free for up to 25 products. Set up in five minutes, no credit card required.
-            </p>
+            <Suspense
+              fallback={
+                <p className="mx-auto mt-4 max-w-xl text-indigo-100">
+                  Start free. Set up in five minutes, no credit card required.
+                </p>
+              }
+            >
+              <FreePlanCtaCopy />
+            </Suspense>
             <div className="mt-8 flex flex-wrap justify-center gap-3">
               <Link href="/signup" className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 font-semibold text-indigo-700 shadow-lg transition hover:bg-indigo-50">
                 Create free account

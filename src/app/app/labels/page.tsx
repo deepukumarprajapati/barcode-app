@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState, PageHeader, buttonClass } from "@/components/ui";
-import { planFor } from "@/lib/billing/plans";
+import { loadPlanFor } from "@/lib/billing/catalog";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { labelGaps } from "@/lib/label-ready";
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Print labels" };
 
 export default async function LabelsPage({ searchParams }: PageProps<"/app/labels">) {
   const { companyId, user } = await requireCompany();
-  const plan = planFor(user.company!);
+  const plan = await loadPlanFor(user.company!);
   const { product, batch } = await searchParams;
   const products = await db.product.findMany({
     where: { companyId, status: "ACTIVE" },
@@ -34,7 +34,7 @@ export default async function LabelsPage({ searchParams }: PageProps<"/app/label
     <>
       <PageHeader
         title="Print labels"
-        description="Compliant product labels for A4 sheets or thermal printers, as PDF or ZPL."
+        description="Choose one or more products and print labels as PDF or ZPL."
       />
       {products.length === 0 ? (
         <EmptyState

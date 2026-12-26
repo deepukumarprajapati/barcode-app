@@ -7,6 +7,7 @@ export function buildInvoicePdf(input: {
   invoiceNo: string;
   paidAt: Date;
   plan: PlanTier;
+  planName?: string;
   amountPaise: number;
   company: { name: string; gstin: string | null; address: string | null; city: string | null; state: string | null; pincode: string | null };
 }): ArrayBuffer {
@@ -39,7 +40,7 @@ export function buildInvoicePdf(input: {
   if (addr) doc.text(addr, 20, 74, { maxWidth: 170 });
   if (input.company.gstin) doc.text(`GSTIN: ${input.company.gstin}`, 20, 86);
 
-  doc.text(`LabelForge ${PLANS[input.plan].name} plan, 1 month`, 20, 104);
+  doc.text(`LabelForge ${input.planName?.trim() || PLANS[input.plan].name} plan, 1 month`, 20, 104);
   if (taxInvoice) {
     doc.text(`Taxable value: Rs. ${taxable.toFixed(2)}`, 20, 114);
     doc.text(`GST 18%: Rs. ${gst.toFixed(2)}`, 20, 120);

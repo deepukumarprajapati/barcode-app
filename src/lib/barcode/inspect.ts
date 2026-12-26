@@ -1,4 +1,5 @@
 import { computeCheckDigit, isDigits, isValidGtin, toGtin14 } from "./gtin";
+import { isLabelForgeCountryCode } from "./labelforge-code";
 import { parseScan } from "./scan-parse";
 import { normalizeData } from "./symbologies";
 import type { FreeSymbology } from "./detect";
@@ -112,14 +113,21 @@ export function inspectBarcode(raw: string): BarcodeInspection | null {
       scanned.serial ? `Serial ${scanned.serial}` : "",
       scanned.expiry ? `Expiry ${scanned.expiry}` : "",
     ].filter(Boolean);
+    const countryCode = isLabelForgeCountryCode(scanned.gtin);
     return {
       ok: true,
       input,
-      title: scanned.kind === "digital-link" ? "GS1 Digital Link" : "GS1 barcode",
-      summary: `This code contains GTIN ${scanned.gtin}.`,
-      symbology: "qrcode",
+      title: countryCode
+        ? "LabelForge country code"
+        : scanned.kind === "digital-link"
+          ? "GS1 Digital Link"
+          : "GS1 barcode",
+      summary: countryCode
+        ? `This is LabelForge country code ${scanned.gtin}.`
+        : `This code contains GTIN ${scanned.gtin}.`,
+      symbology: countryCode ? "code128" : "qrcode",
       data: input,
-      checkDigit: "valid",
+      checkDigit: countryCode ? "none" : "valid",
       lookupGtin: scanned.gtin,
       notes,
     };

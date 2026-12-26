@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
+import { supportContact } from "@/lib/config";
 import { LegalShell } from "../(marketing)/legal-shell";
 
 export const metadata: Metadata = { title: "Contact", alternates: { canonical: "/contact" } };
 
 export default function ContactPage() {
-  const phone = process.env.NEXT_PUBLIC_SUPPORT_PHONE?.trim();
-  const whatsapp = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER?.trim();
+  const { phone, whatsapp } = supportContact();
   return (
     <LegalShell title="Contact">
       <p>For product setup, billing or label questions, reach us on WhatsApp or phone.</p>

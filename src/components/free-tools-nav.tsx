@@ -5,6 +5,7 @@ const LINKS = [
   { href: "/tools/check", label: "Check a barcode" },
   { href: "/tools/generate", label: "Make barcodes" },
   { href: "/tools/qr", label: "Make a QR code" },
+  { href: "/tools/sheet", label: "CSV barcode sheet" },
 ] as const;
 
 export function FreeToolsNav() {

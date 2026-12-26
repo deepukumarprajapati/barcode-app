@@ -21,6 +21,8 @@ import { Logo } from "@/components/logo";
 import { PublicBarcodeSearch } from "@/components/public-barcode-search";
 import { Badge, buttonClass } from "@/components/ui";
 import { toDisplayGtin, toGtin14 } from "@/lib/barcode/gtin";
+import { isProductLookupCode } from "@/lib/barcode/labelforge-code";
+import { countryName } from "@/lib/countries";
 import { db } from "@/lib/db";
 import { isCrawlerUserAgent, safeJsonLd, siteUrl } from "@/lib/seo";
 import { clientIp, lookupScanPlace } from "@/lib/geo";
@@ -29,11 +31,11 @@ import { CatalogSummary } from "./catalog-summary";
 import { ReportForm } from "./report-form";
 
 async function findProductByGtin(gtin: string) {
-  if (!/^\d{8,14}$/.test(gtin)) return null;
+  if (!isProductLookupCode(gtin)) return null;
   const gtin14 = toGtin14(gtin);
   const displayGtin = toDisplayGtin(gtin14);
   return db.product.findFirst({
-    where: { gtin: { in: [gtin, gtin14, displayGtin] } },
+    where: { gtin: { in: [gtin, gtin.toUpperCase(), gtin14, displayGtin] } },
     orderBy: { createdAt: "asc" },
     include: {
       company: true,
@@ -106,7 +108,7 @@ export default async function ProductSummaryPage({
 }: PageProps<"/summary/[gtin]">) {
   const { gtin } = await params;
   const { batch: batchParam, serial: serialParam } = await searchParams;
-  if (!/^\d{8,14}$/.test(gtin)) notFound();
+  if (!isProductLookupCode(gtin)) notFound();
 
   const gtin14 = toGtin14(gtin);
   const batchNo = typeof batchParam === "string" ? batchParam.trim() || undefined : undefined;
@@ -550,6 +552,7 @@ export default async function ProductSummaryPage({
                 <div className="min-w-0">
                   <p className="truncate font-semibold text-slate-900">{c.name}</p>
                   <p className="text-xs text-emerald-700">Verified brand on LabelForge</p>
+                  <p className="text-xs text-slate-500">{countryName(c.countryCode)}</p>
                 </div>
               </div>
 

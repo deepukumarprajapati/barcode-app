@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Building2, IndianRupee, Package, Printer, ScanLine, Users } from "lucide-react";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
-import { PLAN_LIST, PLANS, effectivePlan } from "@/lib/billing/plans";
+import { loadPlanList, loadPlans } from "@/lib/billing/catalog";
+import { effectivePlan } from "@/lib/billing/plans";
 import { requireAdmin } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { daysAgo, lastDays } from "@/lib/time";
@@ -16,6 +18,7 @@ function formatInr(paise: number) {
 
 export default async function AdminPage() {
   await requireAdmin();
+  const [plans, planList] = await Promise.all([loadPlans(), loadPlanList()]);
   const since = daysAgo(30);
   const [companies, users, products, labels, scans, revenue, revenue30, recentSignups, list] = await Promise.all([
     db.company.count(),
@@ -36,7 +39,7 @@ export default async function AdminPage() {
     }),
   ]);
 
-  const planCounts = new Map(PLAN_LIST.map((p) => [p.id, 0]));
+  const planCounts = new Map(planList.map((p) => [p.id, 0]));
   for (const c of list) {
     const plan = effectivePlan(c.plan, c.planUntil);
     planCounts.set(plan, (planCounts.get(plan) ?? 0) + 1);
@@ -106,7 +109,7 @@ export default async function AdminPage() {
           <h2 className="font-semibold text-slate-900">Plans</h2>
           <p className="text-sm text-slate-500">{paidCompanies.toLocaleString("en-IN")} companies on a paid plan</p>
           <ul className="mt-5 space-y-4">
-            {PLAN_LIST.map((p) => {
+            {planList.map((p) => {
               const n = planCounts.get(p.id) ?? 0;
               const pct = list.length ? (n / list.length) * 100 : 0;
               return (
@@ -163,13 +166,15 @@ export default async function AdminPage() {
                           {c.name.slice(0, 2).toUpperCase()}
                         </span>
                         <div className="min-w-0">
-                          <p className="truncate font-medium text-slate-900">{c.name}</p>
+                          <Link href={`/admin/customers/${c.id}`} className="truncate font-medium text-indigo-600 hover:underline">
+                            {c.name}
+                          </Link>
                           <p className="truncate text-xs text-slate-500">{c.users[0]?.email ?? "-"}</p>
                         </div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <Badge tone={plan === "STARTER" ? "slate" : "indigo"}>{PLANS[plan].name}</Badge>
+                      <Badge tone={plan === "STARTER" ? "slate" : "indigo"}>{plans[plan].name}</Badge>
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-slate-600">{c.gstin ?? "-"}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{c._count.users}</td>

@@ -7,6 +7,7 @@ const HASH_ROUTES: Record<string, string> = {
   "#checker": "/tools/check",
   "#generator": "/tools/generate",
   "#qr": "/tools/qr",
+  "#sheet": "/tools/sheet",
 };
 
 export function FreeToolsHashRedirect() {

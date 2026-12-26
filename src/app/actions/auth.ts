@@ -6,11 +6,13 @@ import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { fieldErrors, formToObject, type FormState } from "@/lib/form";
+import { isCountryCode } from "@/lib/countries";
 import { createSession, deleteSession, readSession } from "@/lib/session";
 
 const SignupSchema = z.object({
   name: z.string().min(2, "Enter your name").max(80),
   companyName: z.string().min(2, "Enter your company name").max(120),
+  countryCode: z.string().refine(isCountryCode, "Choose a country"),
   email: z.email("Enter a valid email").transform((v) => v.toLowerCase()),
   password: z
     .string()
@@ -23,7 +25,7 @@ const SignupSchema = z.object({
 export async function signup(_state: FormState, formData: FormData): Promise<FormState> {
   const parsed = SignupSchema.safeParse(formToObject(formData));
   if (!parsed.success) return fieldErrors(parsed.error);
-  const { name, companyName, email, password } = parsed.data;
+  const { name, companyName, countryCode, email, password } = parsed.data;
 
   if (await db.user.findUnique({ where: { email } })) {
     return { fieldErrors: { email: ["An account with this email already exists"] } };
@@ -31,7 +33,7 @@ export async function signup(_state: FormState, formData: FormData): Promise<For
 
   const passwordHash = await bcrypt.hash(password, 12);
   const user = await db.$transaction(async (tx) => {
-    const company = await tx.company.create({ data: { name: companyName, email } });
+    const company = await tx.company.create({ data: { name: companyName, countryCode, email } });
     return tx.user.create({
       data: { name, email, passwordHash, role: "OWNER", companyId: company.id, consentAt: new Date() },
     });
@@ -68,6 +70,13 @@ export async function login(_state: FormState, formData: FormData): Promise<Form
     return { error: "Incorrect email or password" };
   }
   failedLogins.delete(email);
+
+  if (user.companyId) {
+    const company = await db.company.findUnique({ where: { id: user.companyId }, select: { suspendedAt: true } });
+    if (company?.suspendedAt) {
+      return { error: "This account is suspended. Contact support if you need it restored." };
+    }
+  }
 
   await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   await audit({ companyId: user.companyId, userId: user.id, action: "login", entity: "user", entityId: user.id });

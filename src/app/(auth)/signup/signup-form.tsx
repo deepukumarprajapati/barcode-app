@@ -2,7 +2,8 @@
 
 import { useActionState, useState } from "react";
 import { signup } from "@/app/actions/auth";
-import { Button, Field, FormMessage, Input } from "@/components/ui";
+import { Button, Field, FormMessage, Input, Select } from "@/components/ui";
+import { COUNTRIES } from "@/lib/countries";
 
 export function SignupForm() {
   const [state, action, pending] = useActionState(signup, undefined);
@@ -16,6 +17,15 @@ export function SignupForm() {
       </Field>
       <Field label="Company name" name="companyName" errors={fe?.companyName}>
         <Input id="companyName" name="companyName" autoComplete="organization" required />
+      </Field>
+      <Field label="Country" name="countryCode" errors={fe?.countryCode}>
+        <Select id="countryCode" name="countryCode" defaultValue="IN" required>
+          {COUNTRIES.map((country) => (
+            <option key={country.code} value={country.code}>
+              {country.name}
+            </option>
+          ))}
+        </Select>
       </Field>
       <Field label="Work email" name="email" errors={fe?.email}>
         <Input id="email" name="email" type="email" autoComplete="email" required />

@@ -16,6 +16,7 @@ enum Role {
 enum PrefixKind {
   GS1
   RCN
+  LABELFORGE
 }
 
 enum ProductStatus {
@@ -33,11 +34,13 @@ enum PaymentStatus {
   CREATED
   PAID
   FAILED
+  REFUNDED
 }
 
 model Company {
   id        String   @id @default(cuid())
   name      String
+  countryCode String @default("IN")
   gstin     String?
   address   String?
   city      String?
@@ -51,6 +54,8 @@ model Company {
   publicNote String?
   plan      PlanTier  @default(STARTER)
   planUntil DateTime?
+  suspendedAt DateTime?
+  suspendedReason String?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
@@ -66,6 +71,41 @@ model Company {
   apiKeys    ApiKey[]
   clientBrands ClientBrand[]
   reports    ProductReport[]
+}
+
+/// Editable plan price, limits and feature flags managed by the product owner.
+model PlanCatalog {
+  id            PlanTier @id
+  name          String
+  priceInr      Int
+  tagline       String
+  maxProducts   Int?
+  zplExport     Boolean
+  bulkImport    Boolean
+  serialization Boolean
+  features      String[]
+  updatedAt     DateTime @updatedAt
+}
+
+/// A checkout offer. percentOff and amountOffPaise are alternatives; extraDays extends the paid period.
+model Offer {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  name            String
+  publicLabel     String?
+  plan            PlanTier?
+  percentOff      Int?
+  amountOffPaise  Int?
+  extraDays       Int       @default(0)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  active          Boolean   @default(true)
+  maxRedemptions  Int?
+  redemptionCount Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  payments Payment[]
 }
 
 /// A pending invitation for someone to join a company. Only the SHA-256 hash of the token is stored.
@@ -120,7 +160,7 @@ model User {
   @@index([companyId])
 }
 
-/// A GS1 company prefix bought from GS1 India, or a restricted circulation prefix (20-29) for in-store use.
+/// A GS1 company prefix, a restricted circulation prefix (20-28), or a legacy LabelForge range (starts with 29).
 model Gs1Prefix {
   id          String     @id @default(cuid())
   companyId   String
@@ -324,12 +364,25 @@ model AuditLog {
   @@index([companyId, createdAt])
 }
 
+/// Next LabelForge product serial. One row keeps portal barcode numbers unique across every country.
+model LabelForgeSequence {
+  id         Int @id
+  nextSerial Int @default(1)
+}
+
+/// Next LabelForge serial for one country. India uses IN, the United States uses US, and so on.
+model LabelForgeCountrySequence {
+  countryCode String @id
+  nextSerial  Int    @default(1)
+}
+
 model Payment {
   id                String        @id @default(cuid())
   companyId         String
   company           Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   plan              PlanTier
   amountPaise       Int
+  listAmountPaise   Int?
   currency          String        @default("INR")
   status            PaymentStatus @default(CREATED)
   razorpayOrderId   String        @unique
@@ -337,8 +390,12 @@ model Payment {
   invoiceNo         String?       @unique
   periodStart       DateTime?
   periodEnd         DateTime?
+  offerId           String?
+  offer             Offer?        @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  refundedAt        DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
   @@index([companyId, createdAt])
+  @@index([offerId])
 }

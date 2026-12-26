@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { db } from "./db";
-import { readSession } from "./session";
+import { deleteSession, readSession } from "./session";
 
 export const getCurrentUser = cache(async () => {
   const session = await readSession();
@@ -23,6 +23,10 @@ export async function requireUser() {
 export async function requireCompany() {
   const user = await requireUser();
   if (!user.companyId) redirect(user.role === "ADMIN" ? "/admin" : "/login");
+  if (user.company?.suspendedAt) {
+    await deleteSession();
+    redirect("/login?suspended=1");
+  }
   return { user, companyId: user.companyId };
 }
 

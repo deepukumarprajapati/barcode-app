@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getConfig } from "@/lib/config";
 import { readSession } from "@/lib/session";
 
 const TYPES: Record<string, string> = {
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
   if (!ext) return Response.json({ error: "Use a JPG, PNG or WebP image" }, { status: 400 });
 
   const name = `${randomBytes(12).toString("hex")}.${ext}`;
-  const dir = path.join(process.cwd(), "uploads", session.companyId);
+  const dir = path.join(process.cwd(), getConfig().uploadDir, session.companyId);
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, name), Buffer.from(await file.arrayBuffer()));
   return Response.json({ url: `/api/uploads/${session.companyId}/${name}` });

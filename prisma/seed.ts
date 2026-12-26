@@ -1,8 +1,11 @@
-import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { buildGtin13 } from "../src/lib/barcode/gtin";
+import { getConfig } from "../src/lib/config";
+import { loadAppEnv } from "../scripts/load-env.mjs";
+
+loadAppEnv("auto");
 
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
 
@@ -17,6 +20,10 @@ function dateOnly(value: string) {
 }
 
 async function main() {
+  const config = getConfig();
+  if (!config.allowSeed) {
+    throw new Error(`Seed is disabled for ${config.appEnv}. Set ALLOW_SEED=true only if you intend to load demo data.`);
+  }
   const adminEmail = (process.env.ADMIN_EMAIL ?? "admin@labelforge.local").toLowerCase();
   const adminPassword = process.env.ADMIN_PASSWORD ?? "Admin@12345";
   await db.user.upsert({
@@ -40,6 +47,7 @@ async function main() {
 
   const companyData = {
     name: "Kaveri Natural Care",
+    countryCode: "IN",
     brandColor: "#4f46e5",
     plan: "BUSINESS" as const,
     planUntil: dateOnly("2027-12-31"),
@@ -73,6 +81,12 @@ async function main() {
       companyId: company.id,
       consentAt: new Date(),
     },
+  });
+
+  await db.labelForgeSequence.upsert({
+    where: { id: 1 },
+    create: { id: 1, nextSerial: 1 },
+    update: {},
   });
 
   const prefix = await db.gs1Prefix.upsert({

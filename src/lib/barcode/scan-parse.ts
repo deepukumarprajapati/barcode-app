@@ -1,4 +1,5 @@
 import { gtinError, toGtin14 } from "./gtin";
+import { isLabelForgeCountryCode, normalizeProductCode } from "./labelforge-code";
 
 /**
  * Parses text decoded from a barcode or QR code into GS1 fields.
@@ -153,12 +154,17 @@ function parseSummaryUrl(input: string): ParsedScan | null {
   } catch {
     return null;
   }
-  const match = url.pathname.match(/\/summary\/(\d{8,14})\/?$/);
+  const match = url.pathname.match(/\/summary\/([A-Za-z]{2}\d{11}|\d{8,14})\/?$/);
   if (!match) return null;
 
+  const batch = url.searchParams.get("batch") ?? undefined;
+  const serial = url.searchParams.get("serial") ?? undefined;
+  const code = normalizeProductCode(match[1]);
+  if (isLabelForgeCountryCode(code)) {
+    return { kind: "gtin", gtin: code, batch: batch || undefined, serial: serial || undefined };
+  }
+
   const fields: Record<string, string> = { "01": toGtin14(match[1]) };
-  const batch = url.searchParams.get("batch");
-  const serial = url.searchParams.get("serial");
   if (batch) fields["10"] = batch;
   if (serial) fields["21"] = serial;
   return fromFields(fields, "digital-link");
@@ -182,6 +188,10 @@ export function parseScan(raw: string): ParsedScan {
     const fields = parseBracketed(input);
     if (fields) return fromFields(fields);
     return { kind: "unknown", error: "Bracketed GS1 data is malformed." };
+  }
+
+  if (isLabelForgeCountryCode(input)) {
+    return { kind: "gtin", gtin: normalizeProductCode(input) };
   }
 
   if (/^\d{8}$|^\d{12,14}$/.test(input)) {

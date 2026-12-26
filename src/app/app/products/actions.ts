@@ -4,11 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
-import { planFor, productLimitError } from "@/lib/billing/plans";
+import { loadPlanFor } from "@/lib/billing/catalog";
+import { productLimitError } from "@/lib/billing/plans";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { fieldErrors, formToObject, type FormState } from "@/lib/form";
-import { ProductSchema, assertGtinAvailable, assignGtin } from "@/lib/products";
+import { nextLabelForgeNumberTx } from "@/lib/labelforge-prefix";
+import { ProductSchema, assertGtinAvailable } from "@/lib/products";
 
 export async function saveProduct(_state: FormState, formData: FormData): Promise<FormState> {
   const { user, companyId } = await requireCompany();
@@ -16,7 +18,7 @@ export async function saveProduct(_state: FormState, formData: FormData): Promis
   const id = raw.id;
   const parsed = ProductSchema.safeParse(raw);
   if (!parsed.success) return fieldErrors(parsed.error);
-  const { prefixId, gtin: manualGtin, ...parsedData } = parsed.data;
+  const { prefixId: _prefixId, gtin: manualGtin, ...parsedData } = parsed.data;
   const data = {
     ...parsedData,
     brand: parsedData.brand ?? null,
@@ -37,10 +39,6 @@ export async function saveProduct(_state: FormState, formData: FormData): Promis
     clientBrandId: parsedData.clientBrandId ?? null,
     mrp: parsedData.mrp ?? null,
   };
-
-  if (!id && !manualGtin && !prefixId) {
-    return { fieldErrors: { gtin: ["Enter a GTIN or choose a prefix to assign one automatically"] } };
-  }
 
   let product;
   try {
@@ -63,16 +61,16 @@ export async function saveProduct(_state: FormState, formData: FormData): Promis
         });
       }
       const company = await tx.company.findUniqueOrThrow({ where: { id: companyId } });
-      const limitError = productLimitError(planFor(company), await tx.product.count({ where: { companyId } }));
+      const limitError = productLimitError(await loadPlanFor(company), await tx.product.count({ where: { companyId } }));
       if (limitError) throw new Error(limitError);
       let gtin = manualGtin;
       if (gtin) {
         await assertGtinAvailable(tx, companyId, gtin);
       } else {
-        gtin = await assignGtin(tx, companyId, prefixId!);
+        gtin = await nextLabelForgeNumberTx(tx, company.countryCode);
       }
       return tx.product.create({
-        data: { ...data, gtin, companyId, prefixId: manualGtin ? null : prefixId },
+        data: { ...data, gtin, companyId, prefixId: null },
       });
     });
   } catch (e) {
@@ -153,20 +151,15 @@ export async function duplicateProduct(formData: FormData) {
   if (!source) return;
 
   const company = await db.company.findUniqueOrThrow({ where: { id: companyId } });
-  const limitError = productLimitError(planFor(company), await db.product.count({ where: { companyId } }));
+  const limitError = productLimitError(await loadPlanFor(company), await db.product.count({ where: { companyId } }));
   if (limitError) return;
 
-  const prefix = source.prefixId
-    ? await db.gs1Prefix.findFirst({ where: { id: source.prefixId, companyId } })
-    : await db.gs1Prefix.findFirst({ where: { companyId }, orderBy: { createdAt: "asc" } });
-  if (!prefix) return;
-
   const created = await db.$transaction(async (tx) => {
-    const gtin = await assignGtin(tx, companyId, prefix.id);
+    const gtin = await nextLabelForgeNumberTx(tx, company.countryCode);
     return tx.product.create({
       data: {
         companyId,
-        prefixId: prefix.id,
+        prefixId: null,
         gtin,
         name: `${source.name} copy`.slice(0, 200),
         brand: source.brand,

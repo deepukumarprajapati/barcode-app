@@ -5,14 +5,15 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
-import { prefixError } from "@/lib/barcode/gtin";
+import { isCountryCode } from "@/lib/countries";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { fieldErrors, formToObject, type FormState } from "@/lib/form";
 import { deleteSession } from "@/lib/session";
 
-const CompanySchema = z.object({
+const CompanyFields = z.object({
   name: z.string().min(2, "Enter the company name").max(120),
+  countryCode: z.string().refine(isCountryCode, "Choose a country"),
   gstin: z
     .string()
     .regex(/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, "Enter a valid 15-character GSTIN")
@@ -21,9 +22,15 @@ const CompanySchema = z.object({
   address: z.string().max(300).optional(),
   city: z.string().max(80).optional(),
   state: z.string().max(80).optional(),
-  pincode: z.string().regex(/^\d{6}$/, "PIN code is 6 digits").optional(),
+  pincode: z.string().max(20).optional(),
   phone: z.string().max(20).optional(),
   email: z.email("Enter a valid email").optional(),
+});
+
+const CompanySchema = CompanyFields.superRefine((data, ctx) => {
+  if (data.pincode && data.countryCode === "IN" && !/^\d{6}$/.test(data.pincode)) {
+    ctx.addIssue({ code: "custom", path: ["pincode"], message: "PIN code is 6 digits" });
+  }
 });
 
 export async function updateCompany(_state: FormState, formData: FormData): Promise<FormState> {
@@ -34,51 +41,16 @@ export async function updateCompany(_state: FormState, formData: FormData): Prom
   const parsed = CompanySchema.safeParse(raw);
   if (!parsed.success) return fieldErrors(parsed.error);
 
-  const data = Object.fromEntries(Object.keys(CompanySchema.shape).map((k) => [k, parsed.data[k as keyof typeof parsed.data] ?? null]));
-  await db.company.update({ where: { id: companyId }, data: { ...data, name: parsed.data.name } });
+  const data = Object.fromEntries(
+    Object.keys(CompanyFields.shape).map((k) => [k, parsed.data[k as keyof typeof parsed.data] ?? null]),
+  );
+  await db.company.update({
+    where: { id: companyId },
+    data: { ...data, name: parsed.data.name, countryCode: parsed.data.countryCode },
+  });
   await audit({ companyId, userId: user.id, action: "company.update", entity: "company", entityId: companyId });
   revalidatePath("/app", "layout");
   return { success: "Company details saved" };
-}
-
-const PrefixSchema = z.object({
-  prefix: z.string().regex(/^\d+$/, "Digits only"),
-  kind: z.enum(["GS1", "RCN"]),
-  label: z.string().max(60).optional(),
-  startAt: z.coerce.number().int().min(0).optional(),
-});
-
-export async function addPrefix(_state: FormState, formData: FormData): Promise<FormState> {
-  const { user, companyId } = await requireCompany();
-  const parsed = PrefixSchema.safeParse(formToObject(formData));
-  if (!parsed.success) return fieldErrors(parsed.error);
-  const { prefix, kind, label, startAt } = parsed.data;
-
-  const err = prefixError(prefix, kind);
-  if (err) return { fieldErrors: { prefix: [err] } };
-  if (await db.gs1Prefix.findUnique({ where: { companyId_prefix: { companyId, prefix } } })) {
-    return { fieldErrors: { prefix: ["This prefix is already added"] } };
-  }
-
-  const created = await db.gs1Prefix.create({
-    data: { companyId, prefix, kind, label, nextItemRef: startAt ?? 0 },
-  });
-  await audit({ companyId, userId: user.id, action: "prefix.create", entity: "prefix", entityId: created.id, meta: { prefix } });
-  revalidatePath("/app/settings");
-  return { success: `Prefix ${prefix} added` };
-}
-
-export async function deletePrefix(formData: FormData) {
-  const { user, companyId } = await requireCompany();
-  const id = String(formData.get("id"));
-  const prefix = await db.gs1Prefix.findFirst({
-    where: { id, companyId },
-    include: { _count: { select: { products: true } } },
-  });
-  if (!prefix || prefix._count.products > 0) return;
-  await db.gs1Prefix.delete({ where: { id } });
-  await audit({ companyId, userId: user.id, action: "prefix.delete", entity: "prefix", entityId: id, meta: { prefix: prefix.prefix } });
-  revalidatePath("/app/settings");
 }
 
 const BrandingSchema = z.object({

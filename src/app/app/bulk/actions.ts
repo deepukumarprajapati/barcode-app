@@ -3,12 +3,13 @@
 import Papa from "papaparse";
 import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
-import { buildGtin13, prefixCapacity } from "@/lib/barcode/gtin";
-import { planFor, productLimitError } from "@/lib/billing/plans";
+import { loadPlanFor } from "@/lib/billing/catalog";
+import { productLimitError } from "@/lib/billing/plans";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { ProductSchema, assertGtinAvailable, type ProductInput } from "@/lib/products";
 import { gtinLookupKeys, isStoreLocalGtin } from "@/lib/barcode/gtin";
+import { nextLabelForgeNumberTx } from "@/lib/labelforge-prefix";
 
 const MAX_ROWS = 5000;
 
@@ -41,12 +42,11 @@ export interface ImportState {
 export async function importProducts(_state: ImportState | undefined, formData: FormData): Promise<ImportState> {
   const { user, companyId } = await requireCompany();
   const company = await db.company.findUniqueOrThrow({ where: { id: companyId } });
-  const plan = planFor(company);
+  const plan = await loadPlanFor(company);
   if (!plan.bulkImport) {
     return { errors: [`Bulk CSV import is included in the Business plan. Upgrade on the Billing page.`] };
   }
   const file = formData.get("file");
-  const prefixId = String(formData.get("prefixId") ?? "") || null;
   if (!(file instanceof File) || file.size === 0) return { errors: ["Choose a CSV file"] };
   if (file.size > 5 * 1024 * 1024) return { errors: ["File is larger than 5 MB"] };
 
@@ -78,8 +78,6 @@ export async function importProducts(_state: ImportState | undefined, formData: 
     if (parsed.data.gtin) {
       if (seenGtins.has(parsed.data.gtin)) errors.push(`Row ${i + 2}: GTIN ${parsed.data.gtin} appears twice in the file`);
       seenGtins.add(parsed.data.gtin);
-    } else if (!prefixId) {
-      errors.push(`Row ${i + 2}: no GTIN, and no prefix chosen to assign one`);
     }
     rows.push(parsed.data);
   }
@@ -110,34 +108,18 @@ export async function importProducts(_state: ImportState | undefined, formData: 
 
   const created = await db.$transaction(
     async (tx) => {
-      const needed = rows.filter((r) => !r.gtin).length;
-      if (needed > 0) {
-        const prefix = await tx.gs1Prefix.findFirst({ where: { id: prefixId!, companyId } });
-        if (!prefix) throw new Error("Prefix not found");
-        let ref = prefix.nextItemRef;
-        const capacity = prefixCapacity(prefix.prefix);
-        for (const row of rows) {
-          if (row.gtin) continue;
-          let gtin: string;
-          do {
-            if (ref >= capacity) throw new Error(`Prefix ${prefix.prefix} does not have ${needed} GTINs left`);
-            gtin = buildGtin13(prefix.prefix, ref++);
-          } while (existing.has(gtin) || seenGtins.has(gtin));
-          row.gtin = gtin;
-          row.prefixId = prefix.id;
-        }
-        await tx.gs1Prefix.update({ where: { id: prefix.id }, data: { nextItemRef: ref } });
+      for (const row of rows) {
+        if (!row.gtin) row.gtin = await nextLabelForgeNumberTx(tx, company.countryCode);
       }
       for (const row of rows) await assertGtinAvailable(tx, companyId, row.gtin!);
       const result = await tx.product.createMany({
         data: rows.map((row) => {
           const fields = { ...row };
-          const rowPrefix = fields.prefixId;
           const gtin = fields.gtin!;
           delete fields.prefixId;
           delete fields.gtin;
           delete fields.clientBrandId;
-          return { ...fields, gtin, prefixId: rowPrefix ?? null, companyId };
+          return { ...fields, gtin, prefixId: null, companyId };
         }),
       });
       return result.count;

@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { audit } from "@/lib/audit";
-import { nextInvoiceNo } from "@/lib/billing/invoice-no";
+import { completePaidPayment } from "@/lib/billing/complete-payment";
 import { verifyRazorpaySignature } from "@/lib/billing/razorpay";
 import { db } from "@/lib/db";
 import { readSession } from "@/lib/session";
@@ -29,35 +28,6 @@ export async function POST(request: Request) {
     return Response.json({ error: "Payment signature verification failed" }, { status: 400 });
   }
 
-  const now = new Date();
-  const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-  const invoiceNo = payment.invoiceNo ?? (await nextInvoiceNo());
-  await db.$transaction([
-    db.payment.update({
-      where: { id: payment.id },
-      data: {
-        status: "PAID",
-        razorpayPaymentId: razorpay_payment_id,
-        periodStart: now,
-        periodEnd,
-        invoiceNo,
-      },
-    }),
-    db.company.update({
-      where: { id: session.companyId },
-      data: { plan: payment.plan, planUntil: periodEnd },
-    }),
-  ]);
-
-  await audit({
-    companyId: session.companyId,
-    userId: session.userId,
-    action: "billing.upgrade",
-    entity: "payment",
-    entityId: payment.id,
-    meta: { plan: payment.plan, amountPaise: payment.amountPaise },
-  });
-
-  return Response.json({ ok: true, plan: payment.plan, planUntil: periodEnd.toISOString() });
+  const paid = await completePaidPayment(payment.id, razorpay_payment_id, { userId: session.userId });
+  return Response.json({ ok: true, plan: paid.plan, planUntil: paid.periodEnd?.toISOString() });
 }

@@ -31,12 +31,16 @@ export async function requestPasswordReset(_state: FormState, formData: FormData
       db.passwordResetToken.create({ data: { userId: user.id, tokenHash: hash, expiresAt } }),
     ]);
 
-    await sendEmail({
+    const resetUrl = `${appUrl()}/reset-password/${token}`;
+    const delivery = await sendEmail({
       to: user.email,
       subject: "Reset your LabelForge password",
-      text: `Hi ${user.name},\n\nUse this link to set a new password. It expires in ${RESET_MINUTES} minutes and can be used once:\n${appUrl()}/reset-password/${token}\n\nIf you did not ask for this, ignore this email. Your password has not changed.`,
+      text: `Hi ${user.name},\n\nUse this link to set a new password. It expires in ${RESET_MINUTES} minutes and can be used once:\n${resetUrl}\n\nIf you did not ask for this, ignore this email. Your password has not changed.`,
     });
     await audit({ companyId: user.companyId, userId: user.id, action: "password.reset.request", entity: "user", entityId: user.id });
+    if (delivery.mode === "logged") {
+      return { success: `Email is not configured yet. Use this reset link within ${RESET_MINUTES} minutes: ${resetUrl}` };
+    }
   }
 
   return { success: "If an account exists for that email, we have sent a password reset link. It may take a few minutes to arrive." };

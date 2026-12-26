@@ -4,6 +4,7 @@ import {
   computeCheckDigit,
   gtinError,
   gtinLookupKeys,
+  isLabelForgeGtin,
   isStoreLocalGtin,
   isValidGtin,
   prefixCapacity,
@@ -21,6 +22,7 @@ import {
 import { normalizeData } from "./symbologies";
 import { buildSscc, cartonGtin14, weightBarcode } from "./product-codes";
 import { isValidGtin as validGtin } from "./gtin";
+import { buildLabelForgeCountryCode } from "./labelforge-code";
 import { generateZpl } from "../labels/zpl";
 import { getLayout } from "../labels/layouts";
 
@@ -33,6 +35,15 @@ describe("gtin", () => {
 
   it("treats restricted circulation numbers as store-local", () => {
     expect(isStoreLocalGtin("2504567000001")).toBe(true);
+    expect(isStoreLocalGtin(buildGtin13("2900001", 0))).toBe(false);
+    expect(isLabelForgeGtin(buildGtin13("2900001", 0))).toBe(true);
+    expect(isLabelForgeGtin(buildGtin13("851", 1))).toBe(true);
+    expect(isLabelForgeGtin("IN00000000001")).toBe(true);
+    expect(isStoreLocalGtin("IN00000000001")).toBe(false);
+    expect(isStoreLocalGtin(buildGtin13("851", 1))).toBe(false);
+    expect(buildGtin13("851", 1).startsWith("851000000001")).toBe(true);
+    expect(buildLabelForgeCountryCode("IN", 1)).toBe("IN00000000001");
+    expect(buildLabelForgeCountryCode("US", 7)).toBe("US00000000007");
     expect(isStoreLocalGtin("8901234567890")).toBe(false);
     expect(gtinLookupKeys("2504567000001")).toContain("02504567000001");
   });
@@ -47,6 +58,9 @@ describe("gtin", () => {
 
   it("converts between GTIN-13 and GTIN-14", () => {
     expect(toGtin14("9506000134352")).toBe("09506000134352");
+    expect(toGtin14("in00000000001")).toBe("IN00000000001");
+    expect(gtinError("IN00000000001")).toBeNull();
+    expect(gtinError("ZZ00000000001")).toBe("Unknown country code");
     expect(toDisplayGtin("09506000134352")).toBe("9506000134352");
   });
 
@@ -61,6 +75,8 @@ describe("gtin", () => {
     expect(prefixError("8901234", "GS1")).toBeNull();
     expect(prefixError("2501", "GS1")).not.toBeNull();
     expect(prefixError("2501", "RCN")).toBeNull();
+    expect(prefixError("2900001", "RCN")).not.toBeNull();
+    expect(prefixError("2900001", "LABELFORGE")).toBeNull();
     expect(prefixError("8901", "RCN")).not.toBeNull();
   });
 });

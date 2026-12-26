@@ -64,6 +64,25 @@ export function verifyRazorpaySignature(orderId: string, paymentId: string, sign
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+export async function refundRazorpayPayment(paymentId: string, amountPaise: number): Promise<void> {
+  if (!isRazorpayConfigured()) return;
+  const keyId = process.env.RAZORPAY_KEY_ID!;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET!;
+  const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
+  const res = await fetch(`https://api.razorpay.com/v1/payments/${paymentId}/refund`, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${auth}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ amount: amountPaise }),
+  });
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`Razorpay refund failed: ${err}`);
+  }
+}
+
 export function verifyWebhookSignature(rawBody: string, signature: string): boolean {
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
   if (!secret || !signature) return false;

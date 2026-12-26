@@ -28,7 +28,7 @@ export const PLANS: Record<PlanTier, PlanInfo> = {
       "Up to 25 products",
       "All 10 barcode types (EAN-13, GS1-128, QR, DataMatrix)",
       "PNG, SVG & PDF label sheets",
-      "GS1 prefix & GTIN auto-assignment",
+      "LabelForge country codes assigned automatically",
     ],
   },
   BUSINESS: {
@@ -77,6 +77,26 @@ export function effectivePlan(plan: PlanTier, planUntil: Date | null): PlanTier 
 
 export function planFor(company: { plan: PlanTier; planUntil: Date | null }): PlanInfo {
   return PLANS[effectivePlan(company.plan, company.planUntil)];
+}
+
+const LIMIT_FEATURE = /^(up to \d+ products|unlimited products(?:\s*&\s*batches)?)$/i;
+
+export function productLimitFeature(maxProducts: number | null): string {
+  return maxProducts == null ? "Unlimited products" : `Up to ${maxProducts} products`;
+}
+
+/** Keep the public feature line aligned with the live product limit. */
+export function syncPlanLimitFeature(maxProducts: number | null, features: string[]): string[] {
+  let replaced = false;
+  const next = features.flatMap((line) => {
+    if (!LIMIT_FEATURE.test(line.trim())) return [line];
+    if (replaced) return [];
+    replaced = true;
+    if (maxProducts == null && /batches/i.test(line)) return [line];
+    return [productLimitFeature(maxProducts)];
+  });
+  if (!replaced && maxProducts != null) return [productLimitFeature(maxProducts), ...next];
+  return next;
 }
 
 export function productLimitError(plan: PlanInfo, currentCount: number, adding = 1): string | null {

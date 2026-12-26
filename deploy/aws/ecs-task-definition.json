@@ -1,0 +1,73 @@
+{
+  "family": "labelforge-APP_ENV",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "arn:aws:iam::ACCOUNT_ID:role/labelforge-ecs-execution",
+  "taskRoleArn": "arn:aws:iam::ACCOUNT_ID:role/labelforge-ecs-task",
+  "containerDefinitions": [
+    {
+      "name": "labelforge",
+      "image": "ACCOUNT_ID.dkr.ecr.AWS_REGION.amazonaws.com/labelforge:IMAGE_TAG",
+      "essential": true,
+      "portMappings": [{ "containerPort": 3000, "protocol": "tcp" }],
+      "environment": [
+        { "name": "APP_ENV", "value": "APP_ENV" },
+        { "name": "NODE_ENV", "value": "production" },
+        { "name": "APP_URL", "value": "https://YOUR-DOMAIN" },
+        { "name": "UPLOAD_DIR", "value": "/var/lib/labelforge/uploads" },
+        { "name": "AWS_REGION", "value": "AWS_REGION" },
+        { "name": "EMAIL_FROM", "value": "LabelForge <no-reply@yourdomain.in>" },
+        { "name": "SELLER_NAME", "value": "LabelForge" }
+      ],
+      "secrets": [
+        { "name": "DATABASE_URL", "valueFrom": "arn:aws:secretsmanager:AWS_REGION:ACCOUNT_ID:secret:labelforge/APP_ENV/DATABASE_URL" },
+        { "name": "SESSION_SECRET", "valueFrom": "arn:aws:secretsmanager:AWS_REGION:ACCOUNT_ID:secret:labelforge/APP_ENV/SESSION_SECRET" },
+        { "name": "RESEND_API_KEY", "valueFrom": "arn:aws:secretsmanager:AWS_REGION:ACCOUNT_ID:secret:labelforge/APP_ENV/RESEND_API_KEY" },
+        { "name": "RAZORPAY_KEY_ID", "valueFrom": "arn:aws:secretsmanager:AWS_REGION:ACCOUNT_ID:secret:labelforge/APP_ENV/RAZORPAY_KEY_ID" },
+        { "name": "RAZORPAY_KEY_SECRET", "valueFrom": "arn:aws:secretsmanager:AWS_REGION:ACCOUNT_ID:secret:labelforge/APP_ENV/RAZORPAY_KEY_SECRET" },
+        { "name": "RAZORPAY_WEBHOOK_SECRET", "valueFrom": "arn:aws:secretsmanager:AWS_REGION:ACCOUNT_ID:secret:labelforge/APP_ENV/RAZORPAY_WEBHOOK_SECRET" },
+        { "name": "SELLER_GSTIN", "valueFrom": "arn:aws:secretsmanager:AWS_REGION:ACCOUNT_ID:secret:labelforge/APP_ENV/SELLER_GSTIN" },
+        { "name": "SELLER_ADDRESS", "valueFrom": "arn:aws:secretsmanager:AWS_REGION:ACCOUNT_ID:secret:labelforge/APP_ENV/SELLER_ADDRESS" },
+        { "name": "SUPPORT_PHONE", "valueFrom": "arn:aws:secretsmanager:AWS_REGION:ACCOUNT_ID:secret:labelforge/APP_ENV/SUPPORT_PHONE" },
+        { "name": "WHATSAPP_NUMBER", "valueFrom": "arn:aws:secretsmanager:AWS_REGION:ACCOUNT_ID:secret:labelforge/APP_ENV/WHATSAPP_NUMBER" }
+      ],
+      "mountPoints": [
+        {
+          "sourceVolume": "uploads",
+          "containerPath": "/var/lib/labelforge/uploads",
+          "readOnly": false
+        }
+      ],
+      "healthCheck": {
+        "command": ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 40
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/labelforge-APP_ENV",
+          "awslogs-region": "AWS_REGION",
+          "awslogs-stream-prefix": "labelforge"
+        }
+      }
+    }
+  ],
+  "volumes": [
+    {
+      "name": "uploads",
+      "efsVolumeConfiguration": {
+        "fileSystemId": "EFS_FILE_SYSTEM_ID",
+        "transitEncryption": "ENABLED",
+        "authorizationConfig": {
+          "accessPointId": "EFS_ACCESS_POINT_ID",
+          "iam": "ENABLED"
+        }
+      }
+    }
+  ]
+}

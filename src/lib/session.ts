@@ -2,6 +2,7 @@ import "server-only";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import type { Role } from "@/generated/prisma/client";
+import { getConfig } from "@/lib/config";
 
 export interface SessionPayload {
   userId: string;
@@ -42,7 +43,7 @@ export async function createSession(payload: SessionPayload) {
   const token = await encrypt(payload);
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: getConfig().cookieSecure,
     sameSite: "lax",
     path: "/",
     expires,

@@ -1,8 +1,14 @@
 import type { MetadataRoute } from "next";
+import { getConfig } from "@/lib/config";
 import { siteUrl } from "@/lib/seo";
 
 export default function robots(): MetadataRoute.Robots {
   const base = siteUrl();
+  if (!getConfig().allowIndexing) {
+    return {
+      rules: [{ userAgent: "*", disallow: "/" }],
+    };
+  }
   return {
     rules: [
       {
