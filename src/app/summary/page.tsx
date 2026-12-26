@@ -17,7 +17,7 @@ const steps = [
   {
     icon: Keyboard,
     title: "Type the barcode number",
-    body: "Enter the number printed under the barcode, such as 02509876000001.",
+    body: "Enter the number printed under the barcode, such as 02509876000001. Add the batch number if you want that batch.",
   },
   {
     icon: ScanLine,
@@ -39,9 +39,14 @@ export default function SummaryIndexPage() {
 
       <header className="relative mx-auto flex h-16 max-w-5xl items-center justify-between px-6">
         <Logo />
-        <Link href="/" className="rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white hover:text-slate-900">
-          For brands
-        </Link>
+        <div className="flex items-center gap-1">
+          <Link href="/tools" className="rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white hover:text-slate-900">
+            Free tools
+          </Link>
+          <Link href="/" className="rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white hover:text-slate-900">
+            For brands
+          </Link>
+        </div>
       </header>
 
       <main className="relative mx-auto max-w-2xl px-6 pb-20 pt-10 sm:pt-16">
@@ -57,7 +62,7 @@ export default function SummaryIndexPage() {
             </span>
           </h1>
           <p className="mx-auto mt-4 max-w-md text-base leading-relaxed text-slate-600">
-            Type the barcode number or scan the code to see the product, its MRP, batch and expiry, and whether it is genuine.
+            Type the barcode number or scan the code to see the product, its MRP, batch and expiry, and whether it is genuine. You can also enter the batch number printed on the pack. If the barcode is not registered here, we look it up in a public product catalog.
           </p>
         </div>
 
@@ -66,7 +71,7 @@ export default function SummaryIndexPage() {
         </div>
 
         <p className="mt-4 text-center text-xs text-slate-500">
-          Accepts EAN-13, GTIN-14, GS1 element strings such as (01)...(10)..., and Digital Link URLs.
+          Accepts EAN-13, GTIN-14, GS1 element strings such as (01)...(10)..., and Digital Link URLs. The batch field is optional.
         </p>
 
         <ol className="mt-14 grid gap-4 sm:grid-cols-3">

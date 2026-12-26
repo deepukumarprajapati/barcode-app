@@ -17,14 +17,24 @@ export interface ProductFormValues {
   category: string | null;
   description: string | null;
   imageUrl: string | null;
+  countryOfOrigin: string | null;
+  foodMark: string | null;
+  ingredients: string | null;
+  allergens: string | null;
+  nutrition: string | null;
+  storageInstructions: string | null;
+  unitsPerCase: number | null;
+  clientBrandId: string | null;
 }
 
 export function ProductForm({
   product,
   prefixes,
+  clientBrands = [],
 }: {
   product?: ProductFormValues;
   prefixes: { id: string; prefix: string; kind: string; label: string | null }[];
+  clientBrands?: { id: string; name: string }[];
 }) {
   const [state, action, pending] = useActionState(saveProduct, undefined);
   const [gtinMode, setGtinMode] = useState<"auto" | "manual">(prefixes.length ? "auto" : "manual");
@@ -110,10 +120,65 @@ export function ProductForm({
         <Field label="Category" name="category" errors={fe?.category}>
           <Input id="category" name="category" defaultValue={product?.category ?? ""} />
         </Field>
-        <Field label="Image URL" name="imageUrl" errors={fe?.imageUrl} hint="Shown on the public scan page">
-          <Input id="imageUrl" name="imageUrl" type="url" defaultValue={product?.imageUrl ?? ""} />
+        <Field label="Country of origin" name="countryOfOrigin" errors={fe?.countryOfOrigin}>
+          <Input id="countryOfOrigin" name="countryOfOrigin" defaultValue={product?.countryOfOrigin ?? "India"} />
+        </Field>
+        <Field label="Food mark" name="foodMark" errors={fe?.foodMark} hint="Printed on the label when selected">
+          <Select id="foodMark" name="foodMark" defaultValue={product?.foodMark ?? ""}>
+            <option value="">Not a food item</option>
+            <option value="VEG">Veg</option>
+            <option value="NON_VEG">Non-veg</option>
+            <option value="EGG">Contains egg</option>
+          </Select>
+        </Field>
+        <Field label="Units per carton" name="unitsPerCase" errors={fe?.unitsPerCase} hint="Printed on ITF-14 carton labels">
+          <Input id="unitsPerCase" name="unitsPerCase" type="number" min={1} defaultValue={product?.unitsPerCase ?? ""} />
         </Field>
       </div>
+      {clientBrands.length > 0 && (
+        <Field label="Client brand" name="clientBrandId" errors={fe?.clientBrandId} hint="Printing shops: print this brand on the label">
+          <Select id="clientBrandId" name="clientBrandId" defaultValue={product?.clientBrandId ?? ""}>
+            <option value="">Our own company</option>
+            {clientBrands.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+      <Field label="Ingredients" name="ingredients" errors={fe?.ingredients}>
+        <Textarea id="ingredients" name="ingredients" rows={2} defaultValue={product?.ingredients ?? ""} />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Allergens" name="allergens" errors={fe?.allergens}>
+          <Input id="allergens" name="allergens" defaultValue={product?.allergens ?? ""} placeholder="Contains wheat, milk" />
+        </Field>
+        <Field label="Storage" name="storageInstructions" errors={fe?.storageInstructions}>
+          <Input id="storageInstructions" name="storageInstructions" defaultValue={product?.storageInstructions ?? ""} placeholder="Store in a cool, dry place" />
+        </Field>
+      </div>
+      <Field label="Nutrition" name="nutrition" errors={fe?.nutrition} hint="Per 100 g or per serve, as printed on the pack">
+        <Textarea id="nutrition" name="nutrition" rows={2} defaultValue={product?.nutrition ?? ""} />
+      </Field>
+      <Field label="Product image" name="imageUrl" errors={fe?.imageUrl} hint="Upload a photo, or paste an image URL. Shown on the public scan page.">
+        <Input id="imageUrl" name="imageUrl" defaultValue={product?.imageUrl ?? ""} placeholder="https://..." />
+        <input
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="mt-2 block w-full text-sm text-slate-600"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const body = new FormData();
+            body.set("file", file);
+            const res = await fetch("/api/uploads", { method: "POST", body });
+            const data = await res.json().catch(() => ({}));
+            const input = document.getElementById("imageUrl") as HTMLInputElement | null;
+            if (res.ok && input && data.url) input.value = data.url;
+          }}
+        />
+      </Field>
       <Field label="Description" name="description" errors={fe?.description}>
         <Textarea id="description" name="description" rows={3} defaultValue={product?.description ?? ""} />
       </Field>

@@ -1,4 +1,5 @@
 import { getAi, isFixedLength, parseElementString } from "@/lib/barcode/gs1";
+import { fitZplFont } from "./fit";
 import type { LabelItem, LabelLayout } from "./layouts";
 
 const DOTS_PER_MM = 8; // 203 dpi printers
@@ -51,16 +52,18 @@ export function generateZpl(items: LabelItem[], layout: LabelLayout): string {
   const w = Math.round(layout.labelWidth * DOTS_PER_MM);
   const h = Math.round(layout.labelHeight * DOTS_PER_MM);
   const pad = Math.round(1.5 * DOTS_PER_MM);
-  const font = Math.max(16, Math.min(30, Math.round(h / 7)));
+  const maxLines = items.reduce((n, item) => Math.max(n, item.lines.length), 0);
+  const font = fitZplFont(maxLines, h, pad, Math.min(30, Math.round(h / 7)));
+  const lineStep = font + 3;
   const moduleDots = layout.labelWidth >= 70 ? 3 : 2;
 
   return items
     .map((item) => {
-      const lines = item.lines.slice(0, 3);
+      const lines = item.lines;
       const text = lines
-        .map((line, i) => `^FO${pad},${pad + i * (font + 4)}^A0N,${font},${font}^FB${w - pad * 2},1,0,C^FD${clean(line)}^FS`)
+        .map((line, i) => `^FO${pad},${pad + i * lineStep}^A0N,${font},${font}^FB${w - pad * 2},1,0,C^FD${clean(line)}^FS`)
         .join("\n");
-      const barcodeTop = pad + lines.length * (font + 4) + 4;
+      const barcodeTop = pad + lines.length * lineStep + 4;
       const barcodeHeight = Math.max(30, h - barcodeTop - pad - font - 6);
       return [
         "^XA",

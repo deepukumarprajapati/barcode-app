@@ -46,6 +46,9 @@ model Company {
   phone     String?
   email     String?
   fssaiNo   String?
+  logoUrl   String?
+  brandColor String?
+  publicNote String?
   plan      PlanTier  @default(STARTER)
   planUntil DateTime?
   createdAt DateTime  @default(now())
@@ -60,6 +63,9 @@ model Company {
   auditLogs  AuditLog[]
   payments   Payment[]
   invites    Invite[]
+  apiKeys    ApiKey[]
+  clientBrands ClientBrand[]
+  reports    ProductReport[]
 }
 
 /// A pending invitation for someone to join a company. Only the SHA-256 hash of the token is stored.
@@ -147,6 +153,16 @@ model Product {
   category    String?
   description String?
   imageUrl    String?
+  countryOfOrigin String?
+  foodMark    String?
+  nameHi      String?
+  ingredients String?
+  allergens   String?
+  nutrition   String?
+  storageInstructions String?
+  unitsPerCase Int?
+  clientBrandId String?
+  clientBrand ClientBrand? @relation(fields: [clientBrandId], references: [id], onDelete: SetNull)
   status      ProductStatus @default(ACTIVE)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -154,9 +170,72 @@ model Product {
   batches    Batch[]
   barcodes   Barcode[]
   scanEvents ScanEvent[]
+  mrpChanges MrpChange[]
+  reports    ProductReport[]
 
   @@unique([companyId, gtin])
   @@index([companyId, name])
+  @@index([gtin])
+}
+
+/// A previous MRP, kept so an older pack can still show the price printed on it.
+model MrpChange {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  oldMrp    Decimal? @db.Decimal(12, 2)
+  newMrp    Decimal? @db.Decimal(12, 2)
+  createdAt DateTime @default(now())
+
+  @@index([productId, createdAt])
+}
+
+/// A brand a printing shop prints for. Labels use this name instead of the printer's.
+model ClientBrand {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  address   String?
+  city      String?
+  state     String?
+  phone     String?
+  fssaiNo   String?
+  gstin     String?
+  createdAt DateTime @default(now())
+
+  products Product[]
+
+  @@index([companyId, name])
+}
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name       String
+  prefix     String
+  keyHash    String    @unique
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([companyId])
+}
+
+model ProductReport {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  gtin      String
+  reason    String
+  details   String?
+  contact   String?
+  status    String   @default("OPEN")
+  createdAt DateTime @default(now())
+
+  @@index([companyId, createdAt])
 }
 
 /// One production run of a product. The GTIN stays the same; batch and expiry change.
@@ -168,6 +247,7 @@ model Batch {
   mfgDate   DateTime? @db.Date
   expiry    DateTime? @db.Date
   quantity  Int?
+  recalled  Boolean   @default(false)
   createdAt DateTime  @default(now())
 
   barcodes   Barcode[]
@@ -187,6 +267,7 @@ model Barcode {
   symbology   String
   data        String
   serial      String?
+  recalled    Boolean  @default(false)
   createdById String?
   createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
   createdAt   DateTime @default(now())
@@ -219,6 +300,9 @@ model ScanEvent {
   batch     Batch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
   serial    String?
   userAgent String?
+  city      String?
+  region    String?
+  country   String?
   createdAt DateTime @default(now())
 
   @@index([companyId, createdAt])
@@ -250,6 +334,7 @@ model Payment {
   status            PaymentStatus @default(CREATED)
   razorpayOrderId   String        @unique
   razorpayPaymentId String?
+  invoiceNo         String?       @unique
   periodStart       DateTime?
   periodEnd         DateTime?
   createdAt         DateTime      @default(now())

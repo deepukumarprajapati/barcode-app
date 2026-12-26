@@ -1,3 +1,4 @@
+import { nextInvoiceNo } from "@/lib/billing/invoice-no";
 import { verifyWebhookSignature } from "@/lib/billing/razorpay";
 import { db } from "@/lib/db";
 
@@ -21,10 +22,11 @@ export async function POST(request: Request) {
       if (payment && payment.status !== "PAID") {
         const now = new Date();
         const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+        const invoiceNo = payment.invoiceNo ?? (await nextInvoiceNo());
         await db.$transaction([
           db.payment.update({
             where: { id: payment.id },
-            data: { status: "PAID", razorpayPaymentId: entity.id, periodStart: now, periodEnd },
+            data: { status: "PAID", razorpayPaymentId: entity.id, periodStart: now, periodEnd, invoiceNo },
           }),
           db.company.update({
             where: { id: payment.companyId },

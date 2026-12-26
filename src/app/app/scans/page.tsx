@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Card, EmptyState, PageHeader } from "@/components/ui";
+import { Card, EmptyState, PageHeader, buttonClass } from "@/components/ui";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { daysAgo, lastDays } from "@/lib/time";
@@ -13,7 +13,7 @@ export default async function ScansPage() {
   const since = daysAgo(DAYS);
 
   const [events, byProduct, recent] = await Promise.all([
-    db.scanEvent.findMany({ where: { companyId, createdAt: { gte: since } }, select: { createdAt: true, serial: true } }),
+    db.scanEvent.findMany({ where: { companyId, createdAt: { gte: since } }, select: { createdAt: true, serial: true, city: true } }),
     db.scanEvent.groupBy({
       by: ["productId"],
       where: { companyId, createdAt: { gte: since } },
@@ -44,12 +44,23 @@ export default async function ScansPage() {
   const serialCounts = new Map<string, number>();
   for (const e of events) if (e.serial) serialCounts.set(e.serial, (serialCounts.get(e.serial) ?? 0) + 1);
   const suspicious = [...serialCounts.entries()].filter(([, n]) => n >= 5).sort((a, b) => b[1] - a[1]);
+  const cities = new Map<string, number>();
+  for (const e of events) {
+    const city = e.city?.trim() || "Unknown";
+    cities.set(city, (cities.get(city) ?? 0) + 1);
+  }
+  const topCities = [...cities.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
 
   return (
     <>
       <PageHeader
         title="Scan analytics"
         description="Consumer scans of your Digital Link QR codes. Print serialised QR labels to track individual units."
+        actions={
+          <a href="/api/scans/export" className={buttonClass("secondary")}>
+            Export CSV
+          </a>
+        }
       />
       {events.length === 0 && recent.length === 0 ? (
         <EmptyState
@@ -71,7 +82,7 @@ export default async function ScansPage() {
             </div>
           </Card>
 
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-4">
             <Card>
               <h2 className="font-semibold text-slate-900">Top products</h2>
               <ul className="mt-4 space-y-2 text-sm">
@@ -102,6 +113,19 @@ export default async function ScansPage() {
             </Card>
 
             <Card>
+              <h2 className="font-semibold text-slate-900">Scan cities</h2>
+              <p className="mt-1 text-xs text-slate-500">Approximate city from the customer network. Local scans stay unknown.</p>
+              <ul className="mt-4 space-y-2 text-sm">
+                {topCities.map(([city, n]) => (
+                  <li key={city} className="flex justify-between">
+                    <span>{city}</span>
+                    <span className="font-medium">{n}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+
+            <Card>
               <h2 className="font-semibold text-slate-900">Latest scans</h2>
               <ul className="mt-4 divide-y divide-slate-100 text-sm">
                 {recent.map((r) => (
@@ -110,6 +134,7 @@ export default async function ScansPage() {
                     <p className="text-xs text-slate-500">
                       {r.batch && `Batch ${r.batch.batchNo} - `}
                       {r.serial && `S/N ${r.serial} - `}
+                      {r.city ? `${r.city} - ` : ""}
                       {r.createdAt.toLocaleString("en-IN")}
                     </p>
                   </li>

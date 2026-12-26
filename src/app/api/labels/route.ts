@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { formatMonthYear, productCode, type CodeKind } from "@/lib/barcode/product-codes";
+import { planFor } from "@/lib/billing/plans";
 import { db } from "@/lib/db";
 import { getLayout, type LabelItem } from "@/lib/labels/layouts";
 import { generateLabelPdf } from "@/lib/labels/pdf";
@@ -20,7 +21,7 @@ function newSerial() {
 const RequestSchema = z.object({
   layoutId: z.string(),
   format: z.enum(["pdf", "zpl"]),
-  codeKind: z.enum(["retail", "gs1-128", "gs1datamatrix", "digitallink"]),
+  codeKind: z.enum(["retail", "gs1-128", "gs1datamatrix", "digitallink", "carton", "pallet", "weight"]),
   serialize: z.boolean().default(false),
   preview: z.boolean().default(false),
   show: z.object({
@@ -30,6 +31,15 @@ const RequestSchema = z.object({
     batch: z.boolean(),
     dates: z.boolean(),
     company: z.boolean(),
+    fssai: z.boolean().default(false),
+    manufacturer: z.boolean().default(false),
+    care: z.boolean().default(false),
+    origin: z.boolean().default(false),
+    foodMark: z.boolean().default(false),
+    ingredients: z.boolean().default(false),
+    allergens: z.boolean().default(false),
+    nutrition: z.boolean().default(false),
+    storage: z.boolean().default(false),
   }),
   items: z
     .array(z.object({ productId: z.string(), batchId: z.string().optional(), copies: z.number().int().min(1).max(MAX_LABELS) }))
@@ -53,14 +63,22 @@ export async function POST(request: Request) {
     return Response.json({ error: "Serial numbers need GS1 DataMatrix or Digital Link QR" }, { status: 400 });
   }
 
-  const [company, products] = await Promise.all([
+  const [company, products, gs1Prefix] = await Promise.all([
     db.company.findUniqueOrThrow({ where: { id: companyId } }),
     db.product.findMany({
       where: { companyId, id: { in: items.map((i) => i.productId) } },
-      include: { batches: true },
+      include: { batches: true, clientBrand: true },
     }),
+    db.gs1Prefix.findFirst({ where: { companyId, kind: "GS1" }, orderBy: { createdAt: "asc" } }),
   ]);
   const productMap = new Map(products.map((p) => [p.id, p]));
+  const plan = planFor(company);
+  if (format === "zpl" && !plan.zplExport && !preview) {
+    return Response.json({ error: "Zebra ZPL export is included in the Business plan. Upgrade on the Billing page." }, { status: 403 });
+  }
+  if (serialize && !plan.serialization) {
+    return Response.json({ error: "Serial numbers are included in the Enterprise plan. Upgrade on the Billing page." }, { status: 403 });
+  }
   const appUrl = process.env.APP_URL ?? new URL(request.url).origin;
 
   const perPage = layout.sheet ? layout.sheet.columns * layout.sheet.rows : 1;
@@ -77,19 +95,62 @@ export async function POST(request: Request) {
     }
 
     const lines: string[] = [];
+    const brand = product.clientBrand;
+    const makerName = brand?.name ?? company.name;
+    const makerCity = brand ? brand.city : company.city;
+    const makerState = brand ? brand.state : company.state;
+    const makerPhone = brand?.phone ?? company.phone;
+    const makerFssai = brand?.fssaiNo ?? company.fssaiNo;
     if (show.name) lines.push(product.name);
     if (show.mrp && product.mrp) lines.push(`MRP Rs. ${product.mrp.toFixed(2)} (incl. of all taxes)`);
     if (show.netQty && product.netQuantity) lines.push(`Net Qty: ${product.netQuantity} ${product.unit ?? ""}`.trim());
     if (show.batch && batch) lines.push(`Batch: ${batch.batchNo}`);
-    if (show.dates && batch?.mfgDate) lines.push(`Mfg: ${formatMonthYear(batch.mfgDate)}`);
-    if (show.dates && batch?.expiry) lines.push(`Exp: ${formatMonthYear(batch.expiry)}`);
-    if (show.company) lines.push(company.name);
+    if (show.dates && (batch?.mfgDate || batch?.expiry)) {
+      const dates = [
+        batch?.mfgDate ? `Mfg: ${formatMonthYear(batch.mfgDate)}` : "",
+        batch?.expiry ? `Exp: ${formatMonthYear(batch.expiry)}` : "",
+      ].filter(Boolean);
+      lines.push(dates.join("   "));
+    }
+    if (show.company) lines.push(makerName);
+    if (show.foodMark && product.foodMark) {
+      lines.push(product.foodMark === "VEG" ? "Veg" : product.foodMark === "EGG" ? "Contains egg" : "Non-veg");
+    }
+    if (show.origin && product.countryOfOrigin) lines.push(`Country of origin: ${product.countryOfOrigin}`);
+    if (show.ingredients && product.ingredients) lines.push(`Ingredients: ${product.ingredients}`);
+    if (show.allergens && product.allergens) lines.push(product.allergens);
+    if (show.nutrition && product.nutrition) lines.push(product.nutrition);
+    if (show.storage && product.storageInstructions) lines.push(product.storageInstructions);
+    if (show.fssai && makerFssai) lines.push(`FSSAI Lic. No. ${makerFssai}`);
+    if (show.manufacturer) {
+      const place = [makerCity, makerState].filter(Boolean).join(", ");
+      lines.push(place ? `Mfd by ${makerName}, ${place}` : `Mfd by ${makerName}`);
+    }
+    if (show.care && makerPhone) lines.push(`Customer care: ${makerPhone}`);
+    if (codeKind === "carton" && product.unitsPerCase) lines.push(`${product.unitsPerCase} units`);
 
     const copies = preview ? (layout.sheet ? Math.min(item.copies, perPage) : 1) : item.copies;
     for (let c = 0; c < copies; c++) {
-      const serial = serialize ? newSerial() : undefined;
-      const code = productCode(codeKind as CodeKind, { gtin: product.gtin, batch, serial }, appUrl);
-      labels.push({ ...code, lines: serial ? [...lines, `S/N: ${serial}`] : lines });
+      const serial = serialize ? newSerial() : codeKind === "pallet" ? String(randomInt(1, 1_000_000_000)) : undefined;
+      let code;
+      try {
+        code = productCode(
+        codeKind as CodeKind,
+        {
+          gtin: product.gtin,
+          batch,
+          serial,
+          unitsPerCase: product.unitsPerCase,
+          netQuantity: product.netQuantity,
+          unit: product.unit,
+          gs1Prefix: gs1Prefix?.prefix,
+        },
+        appUrl,
+        );
+      } catch (e) {
+        return Response.json({ error: (e as Error).message }, { status: 400 });
+      }
+      labels.push({ ...code, lines: serial && serialize ? [...lines, `S/N: ${serial}`] : lines });
       if (serial || c === 0) {
         records.push({ productId: product.id, batchId: batch?.id ?? null, symbology: code.symbology, data: code.data, serial: serial ?? null });
       }

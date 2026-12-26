@@ -236,6 +236,9 @@ export default function Home() {
             <Link href="/summary" className="hover:text-slate-900">
               Verify a product
             </Link>
+            <Link href="/tools" className="hover:text-slate-900">
+              Free tools
+            </Link>
           </nav>
           <div className="flex items-center gap-2">
             <Link href="/login" className="rounded-xl px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">
@@ -276,6 +279,10 @@ export default function Home() {
               <Link href="/summary" className={buttonClass("secondary", "px-6 py-3 text-base")}>
                 <Search className="h-4 w-4" aria-hidden />
                 Verify a product
+              </Link>
+              <Link href="/tools" className={buttonClass("secondary", "px-6 py-3 text-base")}>
+                <Barcode className="h-4 w-4" aria-hidden />
+                Free barcode tools
               </Link>
             </div>
             <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-600">
@@ -583,6 +590,11 @@ export default function Home() {
                   Verify a product
                 </Link>
               </li>
+              <li>
+                <Link href="/tools" className="hover:text-slate-900">
+                  Free barcode tools
+                </Link>
+              </li>
             </ul>
           </div>
           <div>
@@ -601,6 +613,21 @@ export default function Home() {
               <li>
                 <Link href="/forgot-password" className="hover:text-slate-900">
                   Reset password
+                </Link>
+              </li>
+              <li>
+                <Link href="/privacy" className="hover:text-slate-900">
+                  Privacy
+                </Link>
+              </li>
+              <li>
+                <Link href="/terms" className="hover:text-slate-900">
+                  Terms
+                </Link>
+              </li>
+              <li>
+                <Link href="/contact" className="hover:text-slate-900">
+                  Contact
                 </Link>
               </li>
             </ul>

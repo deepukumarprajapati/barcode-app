@@ -14,6 +14,7 @@ import { Alert, Card, PageHeader, StatCard, buttonClass } from "@/components/ui"
 import { prefixCapacity } from "@/lib/barcode/gtin";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { labelGaps } from "@/lib/label-ready";
 import { daysAgo, lastDays } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -57,7 +58,13 @@ export default async function DashboardPage() {
   const { user, companyId } = await requireCompany();
   const since = daysAgo(30);
 
-  const [products, barcodes, scans, printJobs, prefixes, recent, chartEvents] = await Promise.all([
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const soon = new Date(today);
+  soon.setUTCDate(soon.getUTCDate() + 30);
+  const planUntil = user.company?.planUntil ?? null;
+  const planSoon = Boolean(planUntil && planUntil.getTime() - now.getTime() < 7 * 24 * 60 * 60 * 1000 && planUntil.getTime() > now.getTime());
+  const [products, barcodes, scans, printJobs, prefixes, recent, chartEvents, expiring, recentReports, activeProducts] = await Promise.all([
     db.product.count({ where: { companyId } }),
     db.barcode.count({ where: { companyId } }),
     db.scanEvent.count({ where: { companyId, createdAt: { gte: since } } }),
@@ -73,7 +80,19 @@ export default async function DashboardPage() {
       where: { companyId, createdAt: { gte: daysAgo(CHART_DAYS) } },
       select: { createdAt: true },
     }),
+    db.batch.findMany({
+      where: { recalled: false, expiry: { not: null, lte: soon }, product: { companyId, status: "ACTIVE" } },
+      orderBy: { expiry: "asc" },
+      take: 8,
+      include: { product: { select: { id: true, name: true } } },
+    }),
+    db.productReport.count({ where: { companyId, status: "OPEN", createdAt: { gte: daysAgo(7) } } }),
+    db.product.findMany({
+      where: { companyId, status: "ACTIVE" },
+      select: { id: true, name: true, mrp: true, netQuantity: true, unit: true, countryOfOrigin: true, foodMark: true, ingredients: true },
+    }),
   ]);
+  const incomplete = activeProducts.filter((p) => labelGaps({ ...p, fssaiNo: user.company?.fssaiNo ?? null }).length > 0);
 
   const perDay = new Map(lastDays(CHART_DAYS).map((d) => [d, 0]));
   for (const e of chartEvents) {
@@ -102,6 +121,48 @@ export default async function DashboardPage() {
           </>
         }
       />
+
+      {planSoon && planUntil && (
+        <div className="mb-6">
+          <Alert kind="info">
+            Your paid plan ends on {planUntil.toLocaleDateString("en-IN")}. Renew it on the{" "}
+            <Link href="/app/billing" className="font-semibold underline">
+              Billing
+            </Link>{" "}
+            page.
+          </Alert>
+        </div>
+      )}
+
+      {prefixes.some((p) => p.nextItemRef / Math.max(1, prefixCapacity(p.prefix)) >= 0.8) && (
+        <div className="mb-6">
+          <Alert kind="info">
+            A GTIN prefix is more than 80% used. Check capacity below, and add another prefix in Settings if needed.
+          </Alert>
+        </div>
+      )}
+
+      {recentReports > 0 && (
+        <div className="mb-6">
+          <Alert kind="info">
+            {recentReports} customer {recentReports === 1 ? "report" : "reports"} arrived in the last 7 days.{" "}
+            <Link href="/app/reports" className="font-semibold underline">
+              Review reports
+            </Link>
+          </Alert>
+        </div>
+      )}
+
+      {incomplete.length > 0 && (
+        <div className="mb-6">
+          <Alert kind="info">
+            {incomplete.length} {incomplete.length === 1 ? "product is" : "products are"} missing label fields such as MRP, net quantity, origin, or FSSAI.{" "}
+            <Link href="/app/products" className="font-semibold underline">
+              Review products
+            </Link>
+          </Alert>
+        </div>
+      )}
 
       {prefixes.length === 0 && (
         <div className="mb-6">
@@ -132,6 +193,28 @@ export default async function DashboardPage() {
           tone="emerald"
         />
       </div>
+
+      {expiring.length > 0 && (
+        <Card className="mt-6">
+          <h2 className="font-semibold text-slate-900">Expiry watch</h2>
+          <p className="text-sm text-slate-500">Expired batches, and batches expiring in the next 30 days.</p>
+          <ul className="mt-3 divide-y divide-slate-100 text-sm">
+            {expiring.map((b) => {
+              const expired = Boolean(b.expiry && b.expiry < today);
+              return (
+                <li key={b.id} className="flex items-center justify-between gap-3 py-2">
+                  <Link href={`/app/products/${b.product.id}`} className="font-medium text-indigo-600 hover:underline">
+                    {b.product.name}
+                  </Link>
+                  <span className={expired ? "text-red-700" : "text-slate-600"}>
+                    {b.batchNo} · {expired ? "Expired" : "Exp"} {b.expiry?.toLocaleDateString("en-IN", { timeZone: "UTC" })}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">

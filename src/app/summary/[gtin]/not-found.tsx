@@ -20,7 +20,7 @@ export default function SummaryNotFound() {
           </span>
           <h1 className="mt-4 text-xl font-bold text-slate-900">Product not found</h1>
           <p className="mt-2 text-sm text-slate-600">
-            We could not find a registered product for that barcode ID. Check the number or scan another barcode below.
+            We could not find this barcode in LabelForge or in the public product catalogs. Check the number or scan another barcode below.
           </p>
         </div>
         <div className="mt-6">

@@ -12,6 +12,7 @@ const NAV: NavItem[] = [
   { href: "/app/bulk", label: "Bulk import", icon: "import", section: "Catalog" },
   { href: "/app/scanner", label: "Scanner", icon: "scanner", section: "Verify" },
   { href: "/app/scans", label: "Scan analytics", icon: "analytics", section: "Verify" },
+  { href: "/app/reports", label: "Product reports", icon: "history", section: "Verify" },
   { href: "/app/history", label: "History", icon: "history", section: "Verify" },
   { href: "/app/team", label: "Team", icon: "team", section: "Account" },
   { href: "/app/billing", label: "Billing", icon: "billing", section: "Account" },

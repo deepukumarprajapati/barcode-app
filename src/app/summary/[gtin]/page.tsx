@@ -23,6 +23,10 @@ import { Badge, buttonClass } from "@/components/ui";
 import { toDisplayGtin, toGtin14 } from "@/lib/barcode/gtin";
 import { db } from "@/lib/db";
 import { isCrawlerUserAgent, safeJsonLd, siteUrl } from "@/lib/seo";
+import { clientIp, lookupScanPlace } from "@/lib/geo";
+import { lookupPublicBarcode } from "@/lib/public-barcode-catalog";
+import { CatalogSummary } from "./catalog-summary";
+import { ReportForm } from "./report-form";
 
 async function findProductByGtin(gtin: string) {
   if (!/^\d{8,14}$/.test(gtin)) return null;
@@ -33,6 +37,8 @@ async function findProductByGtin(gtin: string) {
     orderBy: { createdAt: "asc" },
     include: {
       company: true,
+      clientBrand: true,
+      mrpChanges: { orderBy: { createdAt: "desc" }, take: 1 },
       batches: { orderBy: { createdAt: "desc" }, take: 5 },
     },
   });
@@ -42,8 +48,16 @@ export async function generateMetadata({ params }: PageProps<"/summary/[gtin]">)
   const { gtin } = await params;
   const product = await findProductByGtin(gtin);
   if (!product) {
+    const catalog = await lookupPublicBarcode(gtin);
+    if (!catalog) {
+      return {
+        title: `Barcode ${gtin} not found`,
+        robots: { index: false, follow: false },
+      };
+    }
     return {
-      title: `Barcode ${gtin} not found`,
+      title: `${catalog.name} - Barcode ${catalog.gtin} | Public catalog`,
+      description: `${catalog.name}${catalog.brand ? ` by ${catalog.brand}` : ""}. Barcode ${catalog.gtin}. Details from ${catalog.sourceName}.`,
       robots: { index: false, follow: false },
     };
   }
@@ -95,20 +109,30 @@ export default async function ProductSummaryPage({
   if (!/^\d{8,14}$/.test(gtin)) notFound();
 
   const gtin14 = toGtin14(gtin);
-  const batchNo = typeof batchParam === "string" ? batchParam : undefined;
+  const batchNo = typeof batchParam === "string" ? batchParam.trim() || undefined : undefined;
   const serial = typeof serialParam === "string" ? serialParam : undefined;
 
   const product = await findProductByGtin(gtin);
-  if (!product) notFound();
+  if (!product) {
+    const catalog = await lookupPublicBarcode(gtin);
+    if (!catalog) notFound();
+    return <CatalogSummary gtin={gtin} catalog={catalog} />;
+  }
 
   const [batch, serialRecord] = await Promise.all([
-    batchNo ? db.batch.findUnique({ where: { productId_batchNo: { productId: product.id, batchNo } } }) : null,
+    batchNo
+      ? db.batch.findFirst({
+          where: { productId: product.id, batchNo: { equals: batchNo, mode: "insensitive" } },
+        })
+      : null,
     serial ? db.barcode.findFirst({ where: { productId: product.id, serial } }) : null,
   ]);
   const previousScans = serial ? await db.scanEvent.count({ where: { productId: product.id, serial } }) : 0;
 
-  const userAgent = (await headers()).get("user-agent")?.slice(0, 300) ?? null;
+  const headerList = await headers();
+  const userAgent = headerList.get("user-agent")?.slice(0, 300) ?? null;
   if (!isCrawlerUserAgent(userAgent)) {
+    const place = await lookupScanPlace(clientIp(headerList));
     await db.scanEvent.create({
       data: {
         companyId: product.companyId,
@@ -116,13 +140,46 @@ export default async function ProductSummaryPage({
         batchId: batch?.id,
         serial: serial ?? null,
         userAgent,
+        city: place.city,
+        region: place.region,
+        country: place.country,
       },
     });
   }
 
   const expired = batch?.expiry ? batch.expiry < new Date() : false;
-  const c = product.company;
-  const verdict = serial
+  const batchMissing = Boolean(batchNo && !batch);
+  const brand = product.clientBrand;
+  const c = brand
+    ? {
+        ...product.company,
+        name: brand.name,
+        address: brand.address,
+        city: brand.city,
+        state: brand.state,
+        pincode: null,
+        phone: brand.phone,
+        email: null,
+        gstin: brand.gstin,
+        fssaiNo: brand.fssaiNo,
+      }
+    : product.company;
+  const previousMrp = product.mrpChanges[0]?.oldMrp;
+  const verdict = product.status === "DISCONTINUED"
+    ? {
+        tone: "amber" as const,
+        badge: "Discontinued",
+        title: "Product discontinued",
+        body: `${c.name} has discontinued this product. Details below are kept for packs already sold.`,
+      }
+    : batch?.recalled || serialRecord?.recalled
+      ? {
+          tone: "red" as const,
+          badge: "Recalled",
+          title: "This pack has been recalled",
+          body: `Do not use this product. Contact ${c.name}${c.phone ? ` on ${c.phone}` : ""}.`,
+        }
+    : serial
     ? serialRecord
       ? previousScans >= 5
         ? {
@@ -142,6 +199,13 @@ export default async function ProductSummaryPage({
           badge: "Not recognised",
           title: "Serial number not recognised",
           body: "This product may not be genuine. Contact the manufacturer before use.",
+        }
+    : batchMissing
+      ? {
+          tone: "amber" as const,
+          badge: "Batch not found",
+          title: "Batch not recorded",
+          body: `Batch ${batchNo} is not recorded for this product. Check the batch number printed on the pack.`,
         }
     : {
         tone: "green" as const,
@@ -232,7 +296,7 @@ export default async function ProductSummaryPage({
 
       <main className="relative mx-auto max-w-5xl px-4 pb-20 pt-4 sm:px-6">
         <div className="mb-6">
-          <PublicBarcodeSearch initialCode={gtin} />
+          <PublicBarcodeSearch key={`${gtin}:${batchNo ?? ""}`} initialCode={gtin} initialBatch={batchNo ?? ""} />
         </div>
 
         {/* Verdict banner */}
@@ -263,6 +327,12 @@ export default async function ProductSummaryPage({
           <div className="space-y-6 lg:col-span-2">
             <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
               <div className="border-b border-slate-100 p-6 sm:p-8">
+                {product.company.logoUrl && (
+                  <div className="mb-4">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={product.company.logoUrl} alt="" className="h-12 w-auto object-contain" />
+                  </div>
+                )}
                 {product.imageUrl && (
                   <div className="mb-6 flex items-center justify-center rounded-2xl bg-slate-50 p-4">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -278,6 +348,7 @@ export default async function ProductSummaryPage({
 
                 <h2 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{product.name}</h2>
                 {product.description && <p className="mt-3 text-sm leading-relaxed text-slate-600">{product.description}</p>}
+                {product.company.publicNote && <p className="mt-3 text-sm text-slate-600">{product.company.publicNote}</p>}
 
                 {/* Key highlight metrics */}
                 <div className="mt-6 grid gap-3 sm:grid-cols-3">
@@ -287,6 +358,11 @@ export default async function ProductSummaryPage({
                       <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
                         Rs. {product.mrp.toFixed(2)}
                       </p>
+                      {previousMrp && Number(previousMrp) !== Number(product.mrp) && (
+                        <p className="mt-1 text-xs text-slate-500">
+                          Earlier MRP: Rs. {Number(previousMrp).toFixed(2)}
+                        </p>
+                      )}
                     </div>
                   )}
                   {product.netQuantity && (
@@ -334,6 +410,57 @@ export default async function ProductSummaryPage({
                       <div>
                         <dt className="text-xs text-slate-500">HSN code</dt>
                         <dd className="mt-0.5 font-mono text-sm font-semibold text-slate-900">{product.hsnCode}</dd>
+                      </div>
+                    </div>
+                  )}
+
+                  {product.countryOfOrigin && (
+                    <div className="flex items-start gap-3 rounded-2xl bg-slate-50/70 p-3.5">
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" aria-hidden />
+                      <div>
+                        <dt className="text-xs text-slate-500">Country of origin</dt>
+                        <dd className="mt-0.5 text-sm font-semibold text-slate-900">{product.countryOfOrigin}</dd>
+                      </div>
+                    </div>
+                  )}
+
+                  {product.ingredients && (
+                    <div className="sm:col-span-2 rounded-2xl bg-slate-50/70 p-3.5">
+                      <dt className="text-xs text-slate-500">Ingredients</dt>
+                      <dd className="mt-0.5 text-sm text-slate-900">{product.ingredients}</dd>
+                    </div>
+                  )}
+                  {product.allergens && (
+                    <div className="flex items-start gap-3 rounded-2xl bg-slate-50/70 p-3.5">
+                      <div>
+                        <dt className="text-xs text-slate-500">Allergens</dt>
+                        <dd className="mt-0.5 text-sm font-semibold text-slate-900">{product.allergens}</dd>
+                      </div>
+                    </div>
+                  )}
+                  {product.nutrition && (
+                    <div className="sm:col-span-2 rounded-2xl bg-slate-50/70 p-3.5">
+                      <dt className="text-xs text-slate-500">Nutrition</dt>
+                      <dd className="mt-0.5 text-sm text-slate-900">{product.nutrition}</dd>
+                    </div>
+                  )}
+                  {product.storageInstructions && (
+                    <div className="flex items-start gap-3 rounded-2xl bg-slate-50/70 p-3.5">
+                      <div>
+                        <dt className="text-xs text-slate-500">Storage</dt>
+                        <dd className="mt-0.5 text-sm font-semibold text-slate-900">{product.storageInstructions}</dd>
+                      </div>
+                    </div>
+                  )}
+
+                  {product.foodMark && (
+                    <div className="flex items-start gap-3 rounded-2xl bg-slate-50/70 p-3.5">
+                      <Package className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" aria-hidden />
+                      <div>
+                        <dt className="text-xs text-slate-500">Food mark</dt>
+                        <dd className="mt-0.5 text-sm font-semibold text-slate-900">
+                          {product.foodMark === "VEG" ? "Veg" : product.foodMark === "EGG" ? "Contains egg" : "Non-veg"}
+                        </dd>
                       </div>
                     </div>
                   )}
@@ -387,7 +514,12 @@ export default async function ProductSummaryPage({
                     const isExp = b.expiry ? b.expiry < new Date() : false;
                     return (
                       <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                        <span className="font-mono font-semibold text-slate-900">{b.batchNo}</span>
+                        <Link
+                          href={`/summary/${gtin14}?batch=${encodeURIComponent(b.batchNo)}`}
+                          className="font-mono font-semibold text-indigo-600 hover:underline"
+                        >
+                          {b.batchNo}
+                        </Link>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                           {b.mfgDate && <span>Mfg {b.mfgDate.toLocaleDateString("en-IN")}</span>}
                           {b.expiry && (
@@ -409,7 +541,10 @@ export default async function ProductSummaryPage({
             <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Manufactured / marketed by</p>
               <div className="mt-4 flex items-center gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-bold text-white shadow-sm">
+                <span
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-bold text-white shadow-sm"
+                  style={product.company.brandColor ? { background: product.company.brandColor } : undefined}
+                >
                   {companyInitials || <Building2 className="h-5 w-5" aria-hidden />}
                 </span>
                 <div className="min-w-0">
@@ -443,10 +578,20 @@ export default async function ProductSummaryPage({
                   </div>
                 )}
                 {c.phone && (
-                  <div className="flex items-center gap-2.5">
-                    <Phone className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
-                    <a href={`tel:${c.phone}`} className="hover:text-indigo-600">
-                      {c.phone}
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2.5">
+                      <Phone className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                      <a href={`tel:${c.phone}`} className="hover:text-indigo-600">
+                        {c.phone}
+                      </a>
+                    </div>
+                    <a
+                      href={`https://wa.me/${c.phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Question about ${product.name}`)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex text-sm font-medium text-emerald-700 hover:underline"
+                    >
+                      WhatsApp the brand
                     </a>
                   </div>
                 )}
@@ -460,6 +605,8 @@ export default async function ProductSummaryPage({
                 )}
               </div>
             </section>
+
+            <ReportForm gtin={product.gtin} />
 
             <section className="rounded-3xl bg-slate-950 p-6 text-white shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">For brands</p>

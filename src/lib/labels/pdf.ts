@@ -2,9 +2,8 @@ import "server-only";
 import { jsPDF } from "jspdf";
 import { renderPng } from "@/lib/barcode/render";
 import { getSymbology, type SymbologyId } from "@/lib/barcode/symbologies";
+import { fitPdfFont, pdfLineHeight } from "./fit";
 import type { LabelItem, LabelLayout } from "./layouts";
-
-const PT_TO_MM = 0.3528;
 
 function pngSize(png: Buffer): { width: number; height: number } {
   return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
@@ -36,8 +35,11 @@ export async function generateLabelPdf(items: LabelItem[], layout: LabelLayout):
 
   const perPage = layout.sheet ? layout.sheet.columns * layout.sheet.rows : 1;
   const pad = Math.max(1, Math.min(layout.labelWidth, layout.labelHeight) * 0.05);
-  const fontPt = Math.max(5, Math.min(10, layout.labelHeight / 4.5));
-  const lineHeight = fontPt * PT_TO_MM * 1.2;
+  const maxFontPt = Math.max(5, Math.min(10, layout.labelHeight / 4.5));
+  const innerHForFit = layout.labelHeight - pad * 2;
+  const maxLines = items.reduce((n, item) => Math.max(n, item.lines.length), 0);
+  const fontPt = fitPdfFont(maxLines, innerHForFit, maxFontPt, Math.min(10, Math.max(6, innerHForFit * 0.38)));
+  const lineHeight = pdfLineHeight(fontPt);
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -77,8 +79,7 @@ export async function generateLabelPdf(items: LabelItem[], layout: LabelLayout):
       continue;
     }
 
-    const maxTextLines = Math.max(0, Math.floor((innerH * 0.45) / lineHeight));
-    const lines = item.lines.slice(0, maxTextLines);
+    const lines = item.lines;
     let ty = y + pad + lineHeight * 0.8;
     for (const [idx, line] of lines.entries()) {
       doc.setFont("helvetica", idx === 0 ? "bold" : "normal");

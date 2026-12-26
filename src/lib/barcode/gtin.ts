@@ -71,6 +71,23 @@ export function prefixError(prefix: string, kind: "GS1" | "RCN"): string | null 
   return null;
 }
 
+/** All stored forms of the same GTIN: as entered, GTIN-14, and the shortest display form. */
+export function gtinLookupKeys(gtin: string): string[] {
+  const gtin14 = toGtin14(gtin);
+  return [...new Set([gtin, gtin14, toDisplayGtin(gtin14)])];
+}
+
+/**
+ * Restricted-circulation numbers (02, 04, 20-29) are only unique inside one store,
+ * so two companies may use the same RCN. Other GTINs must be unique across companies.
+ */
+export function isStoreLocalGtin(gtin: string): boolean {
+  const thirteen = toGtin14(gtin).slice(1);
+  if (thirteen.startsWith("02") || thirteen.startsWith("04")) return true;
+  const prefix = Number(thirteen.slice(0, 2));
+  return prefix >= 20 && prefix <= 29;
+}
+
 /** Builds a GTIN-13 from a company prefix and a sequential item reference. */
 export function buildGtin13(prefix: string, itemRef: number): string {
   const refLength = 12 - prefix.length;

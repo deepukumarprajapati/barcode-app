@@ -81,6 +81,86 @@ export async function deletePrefix(formData: FormData) {
   revalidatePath("/app/settings");
 }
 
+const BrandingSchema = z.object({
+  logoUrl: z
+    .string()
+    .refine((v) => v.startsWith("/api/uploads/") || /^https?:\/\//.test(v), "Enter a logo URL or upload a logo")
+    .optional(),
+  brandColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Use a colour like #4f46e5").optional(),
+  publicNote: z.string().max(300).optional(),
+});
+
+export async function updateBranding(_state: FormState, formData: FormData): Promise<FormState> {
+  const { user, companyId } = await requireCompany();
+  if (user.role === "MEMBER") return { error: "Only the account owner can edit the public page" };
+  const parsed = BrandingSchema.safeParse(formToObject(formData));
+  if (!parsed.success) return fieldErrors(parsed.error);
+  await db.company.update({
+    where: { id: companyId },
+    data: {
+      logoUrl: parsed.data.logoUrl ?? null,
+      brandColor: parsed.data.brandColor ?? null,
+      publicNote: parsed.data.publicNote ?? null,
+    },
+  });
+  revalidatePath("/app/settings");
+  return { success: "Public page saved" };
+}
+
+const ClientSchema = z.object({
+  name: z.string().min(2, "Enter the client brand name").max(120),
+  address: z.string().max(300).optional(),
+  city: z.string().max(80).optional(),
+  state: z.string().max(80).optional(),
+  phone: z.string().max(20).optional(),
+  gstin: z
+    .string()
+    .regex(/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, "Enter a valid 15-character GSTIN")
+    .optional(),
+  fssaiNo: z.string().regex(/^\d{14}$/, "FSSAI licence number is 14 digits").optional(),
+});
+
+export async function addClientBrand(_state: FormState, formData: FormData): Promise<FormState> {
+  const { user, companyId } = await requireCompany();
+  if (user.role === "MEMBER") return { error: "Only the account owner can add a client brand" };
+  const raw = formToObject(formData);
+  if (raw.gstin) raw.gstin = raw.gstin.toUpperCase();
+  const parsed = ClientSchema.safeParse(raw);
+  if (!parsed.success) return fieldErrors(parsed.error);
+  await db.clientBrand.create({ data: { companyId, ...parsed.data } });
+  revalidatePath("/app/settings");
+  revalidatePath("/app/products");
+  return { success: "Client brand added" };
+}
+
+export async function deleteClientBrand(formData: FormData) {
+  const { companyId } = await requireCompany();
+  const id = String(formData.get("id") ?? "");
+  await db.clientBrand.deleteMany({ where: { id, companyId } });
+  revalidatePath("/app/settings");
+}
+
+export async function createApiKey(_state: FormState, formData: FormData): Promise<FormState & { key?: string }> {
+  const { user, companyId } = await requireCompany();
+  if (user.role !== "OWNER") return { error: "Only the account owner can create an API key" };
+  const name = String(formData.get("name") ?? "").trim();
+  if (name.length < 2) return { fieldErrors: { name: ["Enter a name for this key"] } };
+  const count = await db.apiKey.count({ where: { companyId } });
+  if (count >= 5) return { error: "You can keep up to 5 API keys" };
+  const { newApiKey } = await import("@/lib/api-key");
+  const created = newApiKey();
+  await db.apiKey.create({ data: { companyId, name, prefix: created.prefix, keyHash: created.keyHash } });
+  revalidatePath("/app/settings");
+  return { success: "Copy this key now. It will not be shown again.", key: created.key };
+}
+
+export async function deleteApiKey(formData: FormData) {
+  const { user, companyId } = await requireCompany();
+  if (user.role !== "OWNER") return;
+  await db.apiKey.deleteMany({ where: { id: String(formData.get("id") ?? ""), companyId } });
+  revalidatePath("/app/settings");
+}
+
 export async function deleteAccount(_state: FormState, formData: FormData): Promise<FormState> {
   const { user, companyId } = await requireCompany();
   if (formData.get("confirm") !== "DELETE") return { error: "Type DELETE to confirm" };

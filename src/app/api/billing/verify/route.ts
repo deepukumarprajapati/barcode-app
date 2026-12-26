@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { audit } from "@/lib/audit";
+import { nextInvoiceNo } from "@/lib/billing/invoice-no";
 import { verifyRazorpaySignature } from "@/lib/billing/razorpay";
 import { db } from "@/lib/db";
 import { readSession } from "@/lib/session";
@@ -31,6 +32,7 @@ export async function POST(request: Request) {
   const now = new Date();
   const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
+  const invoiceNo = payment.invoiceNo ?? (await nextInvoiceNo());
   await db.$transaction([
     db.payment.update({
       where: { id: payment.id },
@@ -39,6 +41,7 @@ export async function POST(request: Request) {
         razorpayPaymentId: razorpay_payment_id,
         periodStart: now,
         periodEnd,
+        invoiceNo,
       },
     }),
     db.company.update({

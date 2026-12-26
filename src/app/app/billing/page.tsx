@@ -69,6 +69,7 @@ export default async function BillingPage() {
                 <th className="px-4 py-3">Amount</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Order ID</th>
+                <th className="px-4 py-3">Receipt</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -85,6 +86,15 @@ export default async function BillingPage() {
                     </Badge>
                   </td>
                   <td className="px-4 py-2 font-mono text-xs text-slate-500">{p.razorpayOrderId}</td>
+                  <td className="px-4 py-2">
+                    {p.status === "PAID" ? (
+                      <a href={`/api/billing/invoice/${p.id}`} className="text-indigo-600 hover:underline">
+                        {p.invoiceNo ?? "Download receipt"}
+                      </a>
+                    ) : (
+                      ""
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

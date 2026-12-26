@@ -3,6 +3,8 @@ import {
   buildGtin13,
   computeCheckDigit,
   gtinError,
+  gtinLookupKeys,
+  isStoreLocalGtin,
   isValidGtin,
   prefixCapacity,
   prefixError,
@@ -17,6 +19,8 @@ import {
   validateAiFields,
 } from "./gs1";
 import { normalizeData } from "./symbologies";
+import { buildSscc, cartonGtin14, weightBarcode } from "./product-codes";
+import { isValidGtin as validGtin } from "./gtin";
 import { generateZpl } from "../labels/zpl";
 import { getLayout } from "../labels/layouts";
 
@@ -25,6 +29,12 @@ describe("gtin", () => {
     expect(computeCheckDigit("950600013435")).toBe(2);
     expect(computeCheckDigit("0950600013435")).toBe(2);
     expect(computeCheckDigit("629104150021")).toBe(3);
+  });
+
+  it("treats restricted circulation numbers as store-local", () => {
+    expect(isStoreLocalGtin("2504567000001")).toBe(true);
+    expect(isStoreLocalGtin("8901234567890")).toBe(false);
+    expect(gtinLookupKeys("2504567000001")).toContain("02504567000001");
   });
 
   it("validates GTINs", () => {
@@ -121,5 +131,43 @@ describe("zpl", () => {
     expect(zpl).toContain("^BEN");
     expect(zpl).toContain("^FD_10109506000134352");
     expect(zpl).toContain("10B1_117261231");
+  });
+
+  it("prints every text line, including manufacturing and expiry", () => {
+    const zpl = generateZpl(
+      [
+        {
+          symbology: "ean13",
+          data: "2504567000001",
+          lines: ["Brown Bread 400 g", "MRP Rs. 55.00", "Net Qty: 400 g", "Batch: BB261219", "Mfg: 12/2026", "Exp: 12/2026"],
+        },
+      ],
+      getLayout("t-50x25")!,
+    );
+    expect(zpl).toContain("Mfg: 12/2026");
+    expect(zpl).toContain("Exp: 12/2026");
+    expect(zpl).toContain("Batch: BB261219");
+  });
+});
+
+describe("carton and weight codes", () => {
+  it("builds a valid carton GTIN-14", () => {
+    const carton = cartonGtin14("2504567000001");
+    expect(carton).toHaveLength(14);
+    expect(validGtin(carton)).toBe(true);
+    expect(carton.startsWith("1")).toBe(true);
+  });
+
+  it("embeds grams in an in-store weight barcode", () => {
+    const code = weightBarcode("2504567000001", "400", "g");
+    expect(code).toHaveLength(13);
+    expect(validGtin(code)).toBe(true);
+    expect(code.slice(7, 12)).toBe("00400");
+  });
+
+  it("builds an 18-digit pallet SSCC", () => {
+    const sscc = buildSscc("8901234", "42");
+    expect(sscc).toHaveLength(18);
+    expect(computeCheckDigit(sscc.slice(0, 17))).toBe(Number(sscc.at(-1)));
   });
 });

@@ -27,6 +27,7 @@ export async function GET(_req: Request, context: { params: Promise<{ gtin: stri
     orderBy: { createdAt: "asc" },
     include: {
       company: { select: { name: true, gstin: true, fssaiNo: true, phone: true, email: true } },
+      clientBrand: true,
     },
   });
 
@@ -49,7 +50,23 @@ export async function GET(_req: Request, context: { params: Promise<{ gtin: stri
       unit: product.unit,
       description: product.description,
       imageUrl: product.imageUrl,
-      company: product.company,
+      status: product.status,
+      countryOfOrigin: product.countryOfOrigin,
+      foodMark: product.foodMark,
+      nameHi: product.nameHi,
+      ingredients: product.ingredients,
+      allergens: product.allergens,
+      nutrition: product.nutrition,
+      storageInstructions: product.storageInstructions,
+      company: product.clientBrand
+        ? {
+            name: product.clientBrand.name,
+            gstin: product.clientBrand.gstin,
+            fssaiNo: product.clientBrand.fssaiNo,
+            phone: product.clientBrand.phone,
+            email: null,
+          }
+        : product.company,
       summaryUrl: `${siteUrl()}/summary/${toGtin14(product.gtin)}`,
     },
     { headers: CORS_HEADERS },

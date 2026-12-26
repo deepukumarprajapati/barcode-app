@@ -6,6 +6,16 @@ import { buildGtin13 } from "../src/lib/barcode/gtin";
 
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
 
+const DEMO_EMAIL = "demo@labelforge.local";
+const DEMO_PASSWORD = "Demo@12345";
+const DEMO_PREFIX = "2504567";
+const DEMO_GTIN = buildGtin13(DEMO_PREFIX, 0);
+const OLD_DEMO_PREFIX = "2501234";
+
+function dateOnly(value: string) {
+  return new Date(`${value}T00:00:00.000Z`);
+}
+
 async function main() {
   const adminEmail = (process.env.ADMIN_EMAIL ?? "admin@labelforge.local").toLowerCase();
   const adminPassword = process.env.ADMIN_PASSWORD ?? "Admin@12345";
@@ -22,67 +32,120 @@ async function main() {
   });
   console.log(`Admin: ${adminEmail} / ${adminPassword}`);
 
-  const demoEmail = "demo@labelforge.local";
-  if (await db.user.findUnique({ where: { email: demoEmail } })) {
-    console.log("Demo company already exists");
-    return;
-  }
-
-  const company = await db.company.create({
-    data: {
-      name: "Sunrise Foods Pvt Ltd",
-      gstin: "27AAACS1234A1Z5",
-      fssaiNo: "11521999000123",
-      address: "Plot 12, MIDC Industrial Area",
-      city: "Pune",
-      state: "Maharashtra",
-      pincode: "411019",
-      phone: "1800-123-4567",
-      email: "care@sunrisefoods.example",
-    },
+  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
+  const existingDemo = await db.user.findUnique({
+    where: { email: DEMO_EMAIL },
+    include: { company: true },
   });
-  await db.user.create({
-    data: {
-      name: "Demo Owner",
-      email: demoEmail,
-      passwordHash: await bcrypt.hash("Demo@12345", 12),
+
+  const companyData = {
+    name: "Kaveri Natural Care",
+    brandColor: "#4f46e5",
+    plan: "BUSINESS" as const,
+    planUntil: dateOnly("2027-12-31"),
+    gstin: null,
+    fssaiNo: null,
+    phone: null,
+    address: null,
+    city: null,
+    state: null,
+    pincode: null,
+    email: null,
+  };
+
+  const company = existingDemo?.company
+    ? await db.company.update({ where: { id: existingDemo.company.id }, data: companyData })
+    : await db.company.create({ data: companyData });
+
+  await db.user.upsert({
+    where: { email: DEMO_EMAIL },
+    update: {
+      name: "Aarav Sharma",
+      passwordHash,
+      role: "OWNER",
+      companyId: company.id,
+    },
+    create: {
+      name: "Aarav Sharma",
+      email: DEMO_EMAIL,
+      passwordHash,
       role: "OWNER",
       companyId: company.id,
       consentAt: new Date(),
     },
   });
 
-  const prefix = await db.gs1Prefix.create({
-    data: { companyId: company.id, prefix: "2501234", kind: "RCN", label: "Demo in-store prefix" },
+  const prefix = await db.gs1Prefix.upsert({
+    where: { companyId_prefix: { companyId: company.id, prefix: DEMO_PREFIX } },
+    update: { kind: "RCN", label: "Kaveri Bakery", nextItemRef: 1 },
+    create: {
+      companyId: company.id,
+      prefix: DEMO_PREFIX,
+      kind: "RCN",
+      label: "Kaveri Bakery",
+      nextItemRef: 1,
+    },
   });
-  const items = [
-    { name: "Masala Biscuits 100 g", sku: "BIS-100", mrp: 20, netQuantity: "100", unit: "g", hsnCode: "1905" },
-    { name: "Masala Biscuits 250 g", sku: "BIS-250", mrp: 45, netQuantity: "250", unit: "g", hsnCode: "1905" },
-    { name: "Mango Pickle 500 g", sku: "PKL-500", mrp: 120, netQuantity: "500", unit: "g", hsnCode: "2001" },
-  ];
-  for (const [i, item] of items.entries()) {
-    const product = await db.product.create({
-      data: {
-        ...item,
-        brand: "Sunrise",
-        category: "Packaged food",
-        companyId: company.id,
-        prefixId: prefix.id,
-        gtin: buildGtin13(prefix.prefix, i),
-      },
-    });
-    await db.batch.create({
-      data: {
-        productId: product.id,
-        batchNo: `B26${String(i + 1).padStart(3, "0")}`,
-        mfgDate: new Date("2026-12-01"),
-        expiry: new Date("2027-06-01"),
-        quantity: 5000,
-      },
-    });
+
+  const productData = {
+    name: "Brown Bread 400 g",
+    brand: "Kaveri",
+    sku: "KNC-BB-400G",
+    gtin: DEMO_GTIN,
+    mrp: 55,
+    netQuantity: "400",
+    unit: "g",
+    category: "Bakery",
+    countryOfOrigin: "India",
+    foodMark: "VEG",
+    ingredients: "Whole wheat flour, water, yeast, salt",
+    allergens: "Contains wheat",
+    nutrition: "Per 100 g: energy 250 kcal, protein 9 g",
+    storageInstructions: "Store in a cool, dry place",
+    unitsPerCase: 12,
+    nameHi: null,
+    status: "ACTIVE" as const,
+    prefixId: prefix.id,
+  };
+
+  const product = await db.product.upsert({
+    where: { companyId_gtin: { companyId: company.id, gtin: DEMO_GTIN } },
+    update: productData,
+    create: { ...productData, companyId: company.id },
+  });
+
+  await db.batch.upsert({
+    where: { productId_batchNo: { productId: product.id, batchNo: "BB261219" } },
+    update: {
+      mfgDate: dateOnly("2026-12-19"),
+      expiry: dateOnly("2026-12-24"),
+      quantity: 200,
+      recalled: false,
+    },
+    create: {
+      productId: product.id,
+      batchNo: "BB261219",
+      mfgDate: dateOnly("2026-12-19"),
+      expiry: dateOnly("2026-12-24"),
+      quantity: 200,
+    },
+  });
+
+  const oldProducts = await db.product.findMany({
+    where: { companyId: company.id, gtin: { startsWith: OLD_DEMO_PREFIX } },
+    select: { id: true },
+  });
+  if (oldProducts.length > 0) {
+    await db.product.deleteMany({ where: { id: { in: oldProducts.map((item) => item.id) } } });
   }
-  await db.gs1Prefix.update({ where: { id: prefix.id }, data: { nextItemRef: items.length } });
-  console.log(`Demo: ${demoEmail} / Demo@12345`);
+  await db.barcode.deleteMany({ where: { companyId: company.id } });
+  await db.printJob.deleteMany({ where: { companyId: company.id } });
+  await db.gs1Prefix.deleteMany({
+    where: { companyId: company.id, prefix: OLD_DEMO_PREFIX },
+  });
+
+  console.log(`Demo: ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
+  console.log(`Demo product: Brown Bread 400 g, GTIN ${DEMO_GTIN}, batch BB261219`);
 }
 
 main()

@@ -10,6 +10,7 @@ interface ProductOption {
   name: string;
   gtin: string;
   batches: { id: string; batchNo: string; expiry: string | null }[];
+  gaps: string[];
 }
 
 interface Row {
@@ -25,16 +26,54 @@ const SHOW_OPTIONS = [
   ["batch", "Batch no."],
   ["dates", "Mfg / expiry"],
   ["company", "Company name"],
+  ["fssai", "FSSAI licence"],
+  ["manufacturer", "Manufacturer"],
+  ["care", "Customer care"],
+  ["origin", "Country of origin"],
+  ["foodMark", "Veg / non-veg"],
+  ["ingredients", "Ingredients"],
+  ["allergens", "Allergens"],
+  ["nutrition", "Nutrition"],
+  ["storage", "Storage"],
 ] as const;
 
-export function LabelDesigner({ products, initialProductId }: { products: ProductOption[]; initialProductId?: string }) {
+export function LabelDesigner({
+  products,
+  initialProductId,
+  initialBatchId,
+  canExportZpl,
+  canSerialize: planAllowsSerial,
+}: {
+  products: ProductOption[];
+  initialProductId?: string;
+  initialBatchId?: string;
+  canExportZpl: boolean;
+  canSerialize: boolean;
+}) {
   const first = products.find((p) => p.id === initialProductId) ?? products[0];
-  const [rows, setRows] = useState<Row[]>([{ productId: first.id, batchId: first.batches[0]?.id ?? "", copies: 10 }]);
+  const startBatch = first.batches.find((b) => b.id === initialBatchId)?.id ?? first.batches[0]?.id ?? "";
+  const [rows, setRows] = useState<Row[]>([{ productId: first.id, batchId: startBatch, copies: 10 }]);
   const [layoutId, setLayoutId] = useState("t-50x25");
   const [format, setFormat] = useState<"pdf" | "zpl">("pdf");
   const [codeKind, setCodeKind] = useState<CodeKind>("retail");
   const [serialize, setSerialize] = useState(false);
-  const [show, setShow] = useState({ name: true, mrp: true, netQty: true, batch: true, dates: true, company: false });
+  const [show, setShow] = useState({
+    name: true,
+    mrp: true,
+    netQty: true,
+    batch: true,
+    dates: true,
+    company: false,
+    fssai: true,
+    manufacturer: true,
+    care: false,
+    origin: false,
+    foodMark: false,
+    ingredients: false,
+    allergens: false,
+    nutrition: false,
+    storage: false,
+  });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ url: string | null; error: string | null; loading: boolean }>({
@@ -45,7 +84,7 @@ export function LabelDesigner({ products, initialProductId }: { products: Produc
 
   const layout = LABEL_LAYOUTS.find((l) => l.id === layoutId)!;
   const total = rows.reduce((n, r) => n + (r.copies || 0), 0);
-  const canSerialize = codeKind === "gs1datamatrix" || codeKind === "digitallink";
+  const canSerialize = planAllowsSerial && (codeKind === "gs1datamatrix" || codeKind === "digitallink");
   const outputFormat = layout.kind === "sheet" ? "pdf" : format;
 
   function updateRow(i: number, patch: Partial<Row>) {
@@ -132,6 +171,12 @@ export function LabelDesigner({ products, initialProductId }: { products: Produc
           {rows.map((row, i) => {
             const product = products.find((p) => p.id === row.productId)!;
             return (
+              <div key={i} className="space-y-2">
+              {product.gaps.length > 0 && (
+                <Alert kind="info">
+                  {product.name} is missing {product.gaps.join(", ")}. Fill these on the product before printing.
+                </Alert>
+              )}
               <div
                 key={i}
                 className="grid gap-2 sm:grid-cols-[1fr_6rem_auto] xl:grid-cols-[minmax(12rem,1fr)_12rem_6rem_auto]"
@@ -173,6 +218,7 @@ export function LabelDesigner({ products, initialProductId }: { products: Produc
                   Remove
                 </Button>
               </div>
+              </div>
             );
           })}
           <Button
@@ -210,12 +256,22 @@ export function LabelDesigner({ products, initialProductId }: { products: Produc
               ))}
             </Select>
           </Field>
-          {canSerialize && (
+          {(codeKind === "gs1datamatrix" || codeKind === "digitallink") && (
             <label className="flex items-start gap-2 col-span-full text-sm text-slate-700">
-              <input type="checkbox" checked={serialize} onChange={(e) => setSerialize(e.target.checked)} className="mt-0.5" />
+              <input
+                type="checkbox"
+                checked={canSerialize && serialize}
+                disabled={!canSerialize}
+                onChange={(e) => setSerialize(e.target.checked)}
+                className="mt-0.5"
+              />
               <span>
                 Unique serial number on every label
-                <span className="block text-xs text-slate-500">Enables anti-counterfeit verification when customers scan.</span>
+                <span className="block text-xs text-slate-500">
+                  {canSerialize
+                    ? "Enables anti-counterfeit verification when customers scan."
+                    : "Included in the Enterprise plan."}
+                </span>
               </span>
             </label>
           )}
@@ -240,8 +296,8 @@ export function LabelDesigner({ products, initialProductId }: { products: Produc
           <Field label="Output" name="format">
             <Select id="format" value={outputFormat} onChange={(e) => setFormat(e.target.value as "pdf" | "zpl")}>
               <option value="pdf">PDF (any printer)</option>
-              <option value="zpl" disabled={layout.kind === "sheet"}>
-                ZPL (Zebra thermal printers, 203 dpi)
+              <option value="zpl" disabled={layout.kind === "sheet" || !canExportZpl}>
+                {canExportZpl ? "ZPL (Zebra thermal printers, 203 dpi)" : "ZPL (Business plan)"}
               </option>
             </Select>
           </Field>

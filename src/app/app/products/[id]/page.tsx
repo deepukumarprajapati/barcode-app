@@ -10,7 +10,9 @@ import { productCode, retailSymbology } from "@/lib/barcode/product-codes";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { getLanIp, isLocalHost } from "@/lib/network";
-import { deleteBatch, deleteProduct } from "../actions";
+import { labelGaps } from "@/lib/label-ready";
+import { deleteBatch, deleteProduct, duplicateProduct, setBatchRecalled, setProductStatus } from "../actions";
+import { RecallSerialForm } from "./recall-serial-form";
 import { ProductForm } from "../product-form";
 import { BatchForm } from "./batch-form";
 
@@ -18,14 +20,18 @@ export const metadata: Metadata = { title: "Product" };
 
 export default async function ProductPage({ params }: PageProps<"/app/products/[id]">) {
   const { id } = await params;
-  const { companyId } = await requireCompany();
-  const product = await db.product.findFirst({
-    where: { id, companyId },
-    include: {
-      batches: { orderBy: { createdAt: "desc" } },
-      _count: { select: { scanEvents: true, barcodes: true } },
-    },
-  });
+  const { user, companyId } = await requireCompany();
+  const [product, clientBrands] = await Promise.all([
+    db.product.findFirst({
+      where: { id, companyId },
+      include: {
+        batches: { orderBy: { createdAt: "desc" } },
+        mrpChanges: { orderBy: { createdAt: "desc" }, take: 8 },
+        _count: { select: { scanEvents: true, barcodes: true } },
+      },
+    }),
+    db.clientBrand.findMany({ where: { companyId }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  ]);
   if (!product) notFound();
 
   const appUrl = process.env.APP_URL ?? "http://localhost:3000";
@@ -81,15 +87,29 @@ export default async function ProductPage({ params }: PageProps<"/app/products/[
     <>
       <PageHeader
         title={product.name}
-        description={`GTIN ${product.gtin} - ${product._count.barcodes} barcodes saved - ${product._count.scanEvents} consumer scans`}
+        description={`GTIN ${product.gtin} - ${product.status === "ACTIVE" ? "Active" : "Discontinued"} - ${product._count.barcodes} barcodes saved - ${product._count.scanEvents} consumer scans`}
         actions={
           <>
             <Link href={summaryPath} target="_blank" className={buttonClass("secondary")}>
               Public summary
             </Link>
-            <Link href={`/app/labels?product=${product.id}`} className={buttonClass()}>
+            <Link
+              href={`/app/labels?product=${product.id}${product.batches[0] ? `&batch=${product.batches[0].id}` : ""}`}
+              className={buttonClass()}
+            >
               Print labels
             </Link>
+            <form action={duplicateProduct}>
+              <input type="hidden" name="id" value={product.id} />
+              <button className={buttonClass("secondary")}>Duplicate</button>
+            </form>
+            <form action={setProductStatus}>
+              <input type="hidden" name="id" value={product.id} />
+              <input type="hidden" name="status" value={product.status === "ACTIVE" ? "DISCONTINUED" : "ACTIVE"} />
+              <button className={buttonClass("secondary")}>
+                {product.status === "ACTIVE" ? "Discontinue" : "Restore"}
+              </button>
+            </form>
             <form action={deleteProduct}>
               <input type="hidden" name="id" value={product.id} />
               <button className={buttonClass("secondary", "text-red-600")}>Delete</button>
@@ -97,6 +117,12 @@ export default async function ProductPage({ params }: PageProps<"/app/products/[
           </>
         }
       />
+
+      {labelGaps({ ...product, fssaiNo: user.company?.fssaiNo ?? null }).length > 0 && (
+        <div className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+          Label fields still empty: {labelGaps({ ...product, fssaiNo: user.company?.fssaiNo ?? null }).join(", ")}.
+        </div>
+      )}
 
       <div className="grid gap-4 md:grid-cols-3">
         {codes.map((c) => (
@@ -165,6 +191,14 @@ export default async function ProductPage({ params }: PageProps<"/app/products/[
                 <a className="text-indigo-600 hover:underline" href={barcodeUrl("qrcode", url, { download: true })}>
                   SVG
                 </a>
+                <a
+                  className="text-indigo-600 hover:underline"
+                  href={`https://wa.me/?text=${encodeURIComponent(`Verify ${product.name}: ${url}`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  WhatsApp
+                </a>
               </div>
             </div>
           </Card>
@@ -176,6 +210,7 @@ export default async function ProductPage({ params }: PageProps<"/app/products/[
           <h2 className="mb-4 font-semibold text-slate-900">Product details</h2>
           <ProductForm
             prefixes={[]}
+            clientBrands={clientBrands}
             product={{
               id: product.id,
               name: product.name,
@@ -189,8 +224,29 @@ export default async function ProductPage({ params }: PageProps<"/app/products/[
               category: product.category,
               description: product.description,
               imageUrl: product.imageUrl,
+              countryOfOrigin: product.countryOfOrigin,
+              foodMark: product.foodMark,
+              ingredients: product.ingredients,
+              allergens: product.allergens,
+              nutrition: product.nutrition,
+              storageInstructions: product.storageInstructions,
+              unitsPerCase: product.unitsPerCase,
+              clientBrandId: product.clientBrandId,
             }}
           />
+          {product.mrpChanges.length > 0 && (
+            <div className="mt-6 border-t border-slate-100 pt-4">
+              <h3 className="text-sm font-semibold text-slate-900">MRP history</h3>
+              <ul className="mt-2 space-y-1 text-sm text-slate-600">
+                {product.mrpChanges.map((c) => (
+                  <li key={c.id}>
+                    {c.oldMrp ? `Rs. ${Number(c.oldMrp).toFixed(2)}` : "No MRP"} → {c.newMrp ? `Rs. ${Number(c.newMrp).toFixed(2)}` : "No MRP"}
+                    <span className="text-xs text-slate-400"> · {c.createdAt.toLocaleDateString("en-IN")}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Card>
 
         <Card className="lg:col-span-2">
@@ -208,13 +264,24 @@ export default async function ProductPage({ params }: PageProps<"/app/products/[
                     {b.quantity != null && ` - ${b.quantity.toLocaleString("en-IN")} units`}
                   </p>
                 </div>
-                <form action={deleteBatch}>
-                  <input type="hidden" name="id" value={b.id} />
-                  <button className="text-xs text-red-600 hover:text-red-500">Delete</button>
-                </form>
+                <div className="flex items-center gap-3">
+                  <Link href={`/app/labels?product=${product.id}&batch=${b.id}`} className="text-xs text-indigo-600 hover:underline">
+                    Print
+                  </Link>
+                  <form action={setBatchRecalled}>
+                    <input type="hidden" name="id" value={b.id} />
+                    <input type="hidden" name="recalled" value={b.recalled ? "false" : "true"} />
+                    <button className="text-xs text-amber-700 hover:text-amber-600">{b.recalled ? "Clear recall" : "Recall"}</button>
+                  </form>
+                  <form action={deleteBatch}>
+                    <input type="hidden" name="id" value={b.id} />
+                    <button className="text-xs text-red-600 hover:text-red-500">Delete</button>
+                  </form>
+                </div>
               </li>
             ))}
           </ul>
+          <RecallSerialForm productId={product.id} />
         </Card>
       </div>
     </>

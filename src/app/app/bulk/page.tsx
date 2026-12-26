@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { Card, PageHeader } from "@/components/ui";
+import Link from "next/link";
+import { Alert, Card, PageHeader, buttonClass } from "@/components/ui";
+import { planFor } from "@/lib/billing/plans";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { ImportForm } from "./import-form";
@@ -17,10 +19,18 @@ const COLUMNS = [
   ["hsn_code", "Optional. 4 to 8 digits"],
   ["category", "Optional"],
   ["description", "Optional"],
+  ["country_of_origin", "Optional"],
+  ["food_mark", "Optional. VEG, NON_VEG or EGG"],
+  ["ingredients", "Optional"],
+  ["allergens", "Optional"],
+  ["nutrition", "Optional"],
+  ["storage", "Optional"],
+  ["units_per_case", "Optional. Whole number"],
 ];
 
 export default async function BulkPage() {
-  const { companyId } = await requireCompany();
+  const { companyId, user } = await requireCompany();
+  const plan = planFor(user.company!);
   const prefixes = await db.gs1Prefix.findMany({
     where: { companyId },
     select: { id: true, prefix: true, kind: true, label: true },
@@ -30,8 +40,17 @@ export default async function BulkPage() {
     <>
       <PageHeader title="Bulk import" description="Upload products from Excel, Tally or any billing software (save as CSV)." />
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <ImportForm prefixes={prefixes} />
+        <Card className="space-y-4">
+          {plan.bulkImport ? (
+            <ImportForm prefixes={prefixes} />
+          ) : (
+            <>
+              <Alert kind="error">Bulk CSV import is included in the Business plan.</Alert>
+              <Link href="/app/billing" className={buttonClass()}>
+                View plans
+              </Link>
+            </>
+          )}
         </Card>
         <Card>
           <h2 className="font-semibold text-slate-900">CSV columns</h2>

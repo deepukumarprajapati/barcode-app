@@ -80,6 +80,14 @@ export async function checkScan(input: string): Promise<CheckResult> {
 
   const base = { input: text, details };
 
+  if (batch?.recalled || serialRecord?.recalled) {
+    return {
+      ...base,
+      tone: "red",
+      title: "Recalled",
+      body: "This batch or serial has been recalled. Do not sell or use it.",
+    };
+  }
   if (parsed.serial && !serialRecord) {
     return {
       ...base,

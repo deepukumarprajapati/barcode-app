@@ -1,0 +1,33 @@
+import { buildInvoicePdf } from "@/lib/billing/invoice";
+import { nextInvoiceNo } from "@/lib/billing/invoice-no";
+import { db } from "@/lib/db";
+import { readSession } from "@/lib/session";
+
+export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+  const session = await readSession();
+  if (!session?.companyId) return new Response("Unauthorized", { status: 401 });
+  const { id } = await context.params;
+  const payment = await db.payment.findFirst({
+    where: { id, companyId: session.companyId, status: "PAID" },
+    include: { company: true },
+  });
+  if (!payment) return new Response("Receipt not found", { status: 404 });
+  const invoiceNo = payment.invoiceNo ?? (await nextInvoiceNo());
+  if (!payment.invoiceNo) {
+    await db.payment.update({ where: { id: payment.id }, data: { invoiceNo } });
+  }
+
+  const pdf = buildInvoicePdf({
+    invoiceNo,
+    paidAt: payment.periodStart ?? payment.createdAt,
+    plan: payment.plan,
+    amountPaise: payment.amountPaise,
+    company: payment.company,
+  });
+  return new Response(pdf, {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="${invoiceNo}.pdf"`,
+    },
+  });
+}

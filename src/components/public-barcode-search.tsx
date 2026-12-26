@@ -28,12 +28,30 @@ function cameraErrorMessage(err: unknown): string {
   return "Could not start the camera. Type the barcode number instead.";
 }
 
-export function PublicBarcodeSearch({ initialCode = "" }: { initialCode?: string }) {
+export function PublicBarcodeSearch({
+  initialCode = "",
+  initialBatch = "",
+  showBatch = true,
+  labels,
+}: {
+  initialCode?: string;
+  initialBatch?: string;
+  showBatch?: boolean;
+  labels?: { find: string; scan: string; stop: string; placeholder: string; barcodeId: string };
+}) {
+  const copy = labels ?? {
+    find: "Find product",
+    scan: "Scan",
+    stop: "Stop",
+    placeholder: "Enter barcode number",
+    barcodeId: "Barcode ID",
+  };
   const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
 
   const [code, setCode] = useState(initialCode);
+  const [batch, setBatch] = useState(initialBatch);
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -50,7 +68,7 @@ export function PublicBarcodeSearch({ initialCode = "" }: { initialCode?: string
     setStarting(false);
   }
 
-  function navigateToCode(raw: string) {
+  function navigateToCode(raw: string, typedBatch = batch) {
     setError(null);
     const trimmed = raw.trim();
     if (!trimmed) return;
@@ -60,7 +78,8 @@ export function PublicBarcodeSearch({ initialCode = "" }: { initialCode?: string
     if (parsed.gtin) {
       stopCamera();
       const params = new URLSearchParams();
-      if (parsed.batch) params.set("batch", parsed.batch);
+      const batchNo = (showBatch ? typedBatch.trim() : "") || parsed.batch;
+      if (batchNo) params.set("batch", batchNo);
       if (parsed.serial) params.set("serial", parsed.serial);
       const qs = params.toString();
       router.push(`/summary/${parsed.gtin}${qs ? `?${qs}` : ""}`);
@@ -108,38 +127,55 @@ export function PublicBarcodeSearch({ initialCode = "" }: { initialCode?: string
   return (
     <div className="rounded-3xl bg-white p-3 shadow-2xl shadow-indigo-900/10 ring-1 ring-slate-200 sm:p-4">
       <form
-        className="flex flex-col gap-2 sm:flex-row"
+        className="space-y-2"
         onSubmit={(e) => {
           e.preventDefault();
           navigateToCode(code);
         }}
       >
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
-          <Input
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="Enter barcode number"
-            className="h-12 pl-10 font-mono text-base"
-            aria-label="Barcode ID"
-          />
-        </div>
-        <div className="flex gap-2">
-          <Button type="submit" disabled={!code.trim()} className="h-12 flex-1 px-6 sm:flex-none">
-            Find product
-          </Button>
-          {scanning ? (
-            <Button type="button" variant="secondary" onClick={stopCamera} className="h-12 px-4" aria-label="Stop camera">
-              <X className="h-4 w-4" aria-hidden />
-              <span className="sr-only sm:not-sr-only">Stop</span>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder={copy.placeholder}
+              className="h-12 pl-10 font-mono text-base"
+              aria-label={copy.barcodeId}
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={!code.trim()} className="h-12 flex-1 px-6 sm:flex-none">
+              {copy.find}
             </Button>
-          ) : (
-            <Button type="button" variant="secondary" onClick={startCamera} className="h-12 px-4">
-              <ScanLine className="h-4 w-4" aria-hidden />
-              Scan
-            </Button>
-          )}
+            {scanning ? (
+              <Button type="button" variant="secondary" onClick={stopCamera} className="h-12 px-4" aria-label="Stop camera">
+                <X className="h-4 w-4" aria-hidden />
+                <span className="sr-only sm:not-sr-only">{copy.stop}</span>
+              </Button>
+            ) : (
+              <Button type="button" variant="secondary" onClick={startCamera} className="h-12 px-4">
+                <ScanLine className="h-4 w-4" aria-hidden />
+                {copy.scan}
+              </Button>
+            )}
+          </div>
         </div>
+        {showBatch && (
+          <div>
+            <Input
+              value={batch}
+              onChange={(e) => setBatch(e.target.value)}
+              placeholder="Batch number (optional)"
+              className="h-12 font-mono text-base"
+              aria-label="Batch number"
+              maxLength={20}
+            />
+            <p className="mt-1.5 px-1 text-xs text-slate-500">
+              Optional. Enter the batch number to see that batch, its manufacturing date, and expiry.
+            </p>
+          </div>
+        )}
       </form>
 
       {error && (

@@ -5,19 +5,26 @@ import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
 import { deletePrefix } from "./actions";
 import { CompanyForm, DeleteAccountForm, PrefixForm } from "./forms";
+import { ApiKeyForm, BrandingForm, ClientBrandForm, ClientBrandList } from "./extra-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage({ searchParams }: PageProps<"/app/settings">) {
   const { user, companyId } = await requireCompany();
   const { welcome } = await searchParams;
-  const [company, prefixes] = await Promise.all([
+  const [company, prefixes, clientBrands, apiKeys] = await Promise.all([
     db.company.findUniqueOrThrow({ where: { id: companyId } }),
     db.gs1Prefix.findMany({
       where: { companyId },
       orderBy: { createdAt: "asc" },
       include: { _count: { select: { products: true } } },
     }),
+    db.clientBrand.findMany({
+      where: { companyId },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, city: true, gstin: true },
+    }),
+    db.apiKey.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, select: { id: true, name: true, prefix: true } }),
   ]);
 
   return (
@@ -70,6 +77,29 @@ export default async function SettingsPage({ searchParams }: PageProps<"/app/set
               </ul>
             )}
             <PrefixForm />
+          </Card>
+
+          <Card>
+            <h2 className="font-semibold text-slate-900">Public scan page</h2>
+            <p className="mt-1 text-sm text-slate-500">Logo, colour and a short note customers see after a scan.</p>
+            <BrandingForm logoUrl={company.logoUrl} brandColor={company.brandColor} publicNote={company.publicNote} />
+          </Card>
+
+          <Card>
+            <h2 className="font-semibold text-slate-900">Client brands</h2>
+            <p className="mt-1 text-sm text-slate-500">For printing shops. Assign a client on the product, and labels print that brand.</p>
+            <ClientBrandList brands={clientBrands} />
+            <ClientBrandForm />
+          </Card>
+
+          <Card>
+            <h2 className="font-semibold text-slate-900">API keys</h2>
+            <p className="mt-1 text-sm text-slate-500">Let billing software read your product list.</p>
+            {user.role === "OWNER" ? (
+              <ApiKeyForm keys={apiKeys} />
+            ) : (
+              <p className="mt-4 text-sm text-slate-500">Only the account owner can manage API keys.</p>
+            )}
           </Card>
 
           <Card>

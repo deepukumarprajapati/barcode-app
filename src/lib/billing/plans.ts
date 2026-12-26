@@ -45,7 +45,7 @@ export const PLANS: Record<PlanTier, PlanInfo> = {
       "Unlimited products & batches",
       "Direct Zebra thermal printing (ZPL)",
       "Bulk CSV import (up to 5,000 rows)",
-      "Legal Metrology & FSSAI label templates",
+      "Labels with MRP, FSSAI, manufacturer and dates",
     ],
   },
   ENTERPRISE: {
@@ -73,4 +73,18 @@ export function effectivePlan(plan: PlanTier, planUntil: Date | null): PlanTier 
   if (plan === "STARTER") return "STARTER";
   if (planUntil && planUntil.getTime() < Date.now()) return "STARTER";
   return plan;
+}
+
+export function planFor(company: { plan: PlanTier; planUntil: Date | null }): PlanInfo {
+  return PLANS[effectivePlan(company.plan, company.planUntil)];
+}
+
+export function productLimitError(plan: PlanInfo, currentCount: number, adding = 1): string | null {
+  if (plan.maxProducts == null) return null;
+  if (currentCount + adding <= plan.maxProducts) return null;
+  const left = Math.max(0, plan.maxProducts - currentCount);
+  if (adding === 1) {
+    return `Your ${plan.name} plan allows ${plan.maxProducts} products. Upgrade on the Billing page to add more.`;
+  }
+  return `Your ${plan.name} plan allows ${plan.maxProducts} products. You have room for ${left} more. Upgrade on the Billing page to import this file.`;
 }

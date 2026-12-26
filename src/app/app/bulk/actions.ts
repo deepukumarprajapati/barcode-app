@@ -4,9 +4,11 @@ import Papa from "papaparse";
 import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { buildGtin13, prefixCapacity } from "@/lib/barcode/gtin";
+import { planFor, productLimitError } from "@/lib/billing/plans";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
-import { ProductSchema, type ProductInput } from "@/lib/products";
+import { ProductSchema, assertGtinAvailable, type ProductInput } from "@/lib/products";
+import { gtinLookupKeys, isStoreLocalGtin } from "@/lib/barcode/gtin";
 
 const MAX_ROWS = 5000;
 
@@ -21,6 +23,14 @@ const HEADER_ALIASES: Record<string, string> = {
   hsn: "hsnCode",
   hsn_code: "hsnCode",
   image_url: "imageUrl",
+  country_of_origin: "countryOfOrigin",
+  food_mark: "foodMark",
+  name_hi: "nameHi",
+  hindi_name: "nameHi",
+  storage: "storageInstructions",
+  storage_instructions: "storageInstructions",
+  units_per_case: "unitsPerCase",
+  units_per_carton: "unitsPerCase",
 };
 
 export interface ImportState {
@@ -30,6 +40,11 @@ export interface ImportState {
 
 export async function importProducts(_state: ImportState | undefined, formData: FormData): Promise<ImportState> {
   const { user, companyId } = await requireCompany();
+  const company = await db.company.findUniqueOrThrow({ where: { id: companyId } });
+  const plan = planFor(company);
+  if (!plan.bulkImport) {
+    return { errors: [`Bulk CSV import is included in the Business plan. Upgrade on the Billing page.`] };
+  }
   const file = formData.get("file");
   const prefixId = String(formData.get("prefixId") ?? "") || null;
   if (!(file instanceof File) || file.size === 0) return { errors: ["Choose a CSV file"] };
@@ -73,7 +88,25 @@ export async function importProducts(_state: ImportState | undefined, formData: 
     (await db.product.findMany({ where: { companyId }, select: { gtin: true } })).map((p) => p.gtin),
   );
   for (const gtin of seenGtins) if (existing.has(gtin)) errors.push(`GTIN ${gtin} already exists in your products`);
+  const foreign = await db.product.findMany({
+    where: { companyId: { not: companyId }, gtin: { in: [...seenGtins].flatMap((g) => gtinLookupKeys(g)) } },
+    select: { gtin: true },
+  });
+  for (const row of foreign) {
+    if (!isStoreLocalGtin(row.gtin)) errors.push(`GTIN ${row.gtin} is already registered by another company`);
+  }
   if (errors.length) return { errors: errors.slice(0, 50) };
+
+  try {
+    await db.$transaction(async (tx) => {
+      for (const gtin of seenGtins) await assertGtinAvailable(tx, companyId, gtin);
+    });
+  } catch (e) {
+    return { errors: [(e as Error).message] };
+  }
+
+  const limitError = productLimitError(plan, await db.product.count({ where: { companyId } }), rows.length);
+  if (limitError) return { errors: [limitError] };
 
   const created = await db.$transaction(
     async (tx) => {
@@ -95,13 +128,17 @@ export async function importProducts(_state: ImportState | undefined, formData: 
         }
         await tx.gs1Prefix.update({ where: { id: prefix.id }, data: { nextItemRef: ref } });
       }
+      for (const row of rows) await assertGtinAvailable(tx, companyId, row.gtin!);
       const result = await tx.product.createMany({
-        data: rows.map(({ prefixId: rowPrefix, gtin, ...rest }) => ({
-          ...rest,
-          gtin: gtin!,
-          prefixId: rowPrefix ?? null,
-          companyId,
-        })),
+        data: rows.map((row) => {
+          const fields = { ...row };
+          const rowPrefix = fields.prefixId;
+          const gtin = fields.gtin!;
+          delete fields.prefixId;
+          delete fields.gtin;
+          delete fields.clientBrandId;
+          return { ...fields, gtin, prefixId: rowPrefix ?? null, companyId };
+        }),
       });
       return result.count;
     },

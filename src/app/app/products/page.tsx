@@ -3,19 +3,23 @@ import Link from "next/link";
 import { Badge, Card, EmptyState, PageHeader, buttonClass, inputClass } from "@/components/ui";
 import { requireCompany } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { labelGaps } from "@/lib/label-ready";
 
 export const metadata: Metadata = { title: "Products" };
 
 const PAGE_SIZE = 25;
 
 export default async function ProductsPage({ searchParams }: PageProps<"/app/products">) {
-  const { companyId } = await requireCompany();
+  const { user, companyId } = await requireCompany();
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
+  const status: "ACTIVE" | "DISCONTINUED" | undefined =
+    sp.status === "ACTIVE" ? "ACTIVE" : sp.status === "DISCONTINUED" ? "DISCONTINUED" : undefined;
   const page = Math.max(1, Number(sp.page) || 1);
 
   const where = {
     companyId,
+    ...(status ? { status } : {}),
     ...(q
       ? {
           OR: [
@@ -46,6 +50,9 @@ export default async function ProductsPage({ searchParams }: PageProps<"/app/pro
         description={`${total.toLocaleString("en-IN")} products. One GTIN per product, size or variant.`}
         actions={
           <>
+            <a href="/api/products/export" className={buttonClass("secondary")}>
+              Export CSV
+            </a>
             <Link href="/app/bulk" className={buttonClass("secondary")}>
               Import CSV
             </Link>
@@ -56,16 +63,22 @@ export default async function ProductsPage({ searchParams }: PageProps<"/app/pro
         }
       />
 
-      <form className="mb-4">
+      <form className="mb-4 flex flex-wrap gap-2">
         <input name="q" defaultValue={q} placeholder="Search by name, GTIN, SKU or brand" className={`${inputClass} max-w-md`} />
+        <select name="status" defaultValue={status ?? ""} className={`${inputClass} max-w-44`}>
+          <option value="">All statuses</option>
+          <option value="ACTIVE">Active</option>
+          <option value="DISCONTINUED">Discontinued</option>
+        </select>
+        <button className={buttonClass("secondary")}>Filter</button>
       </form>
 
       {products.length === 0 ? (
         <EmptyState
-          title={q ? "No matching products" : "No products yet"}
-          description={q ? "Try a different search." : "Add your first product or import a CSV file."}
+          title={q || status ? "No matching products" : "No products yet"}
+          description={q || status ? "Try a different search or status." : "Add your first product or import a CSV file."}
           action={
-            !q && (
+            !q && !status && (
               <Link href="/app/products/new" className={buttonClass()}>
                 Add product
               </Link>
@@ -101,7 +114,10 @@ export default async function ProductsPage({ searchParams }: PageProps<"/app/pro
                   <td className="px-4 py-3 text-slate-600">{p.netQuantity ? `${p.netQuantity} ${p.unit ?? ""}` : ""}</td>
                   <td className="px-4 py-3">{p._count.batches}</td>
                   <td className="px-4 py-3">
-                    <Badge tone={p.status === "ACTIVE" ? "green" : "slate"}>{p.status.toLowerCase()}</Badge>
+                    <div className="flex flex-wrap gap-1">
+                      <Badge tone={p.status === "ACTIVE" ? "green" : "slate"}>{p.status.toLowerCase()}</Badge>
+                      {labelGaps({ ...p, fssaiNo: user.company?.fssaiNo ?? null }).length > 0 && <Badge tone="amber">incomplete</Badge>}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -117,12 +133,12 @@ export default async function ProductsPage({ searchParams }: PageProps<"/app/pro
           </span>
           <div className="flex gap-2">
             {page > 1 && (
-              <Link className={buttonClass("secondary")} href={`?${new URLSearchParams({ q, page: String(page - 1) })}`}>
+              <Link className={buttonClass("secondary")} href={`?${new URLSearchParams({ q, status: status ?? "", page: String(page - 1) })}`}>
                 Previous
               </Link>
             )}
             {page < pages && (
-              <Link className={buttonClass("secondary")} href={`?${new URLSearchParams({ q, page: String(page + 1) })}`}>
+              <Link className={buttonClass("secondary")} href={`?${new URLSearchParams({ q, status: status ?? "", page: String(page + 1) })}`}>
                 Next
               </Link>
             )}
